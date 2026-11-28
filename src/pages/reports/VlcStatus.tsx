@@ -1,213 +1,249 @@
 import type * as React from 'react';
-import { useMemo, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Activity, Droplets, FlaskConical, Search, Wifi, WifiOff } from 'lucide-react';
-import { Card, CardHeader } from '../../components/ui/Card';
+import { useMemo, useRef, useState } from 'react';
+import { Search, SlidersHorizontal, Wifi, WifiOff } from 'lucide-react';
+import { useMilkVlccEntries, useMilkCenterOptions, useReportScope } from '../../hooks/useMilkReportData';
+import { SHIFT_OPTIONS, type Shift } from '../../data/masters';
 import { Badge } from '../../components/ui/Badge';
-import { Field, Input, Segmented, Select } from '../../components/ui/Fields';
-import { StatCard } from '../../components/ui/StatCard';
-import { QueryBoundary } from '../../components/Widget';
-import { MilkLoader } from '../../components/MilkLoader';
-import { CardTitle, ReportBar, ReportDataBadge, ReportPage, Reveal, type ExportKind } from '../../components/ReportKit';
-import { exportCSV, exportExcel, exportPDF, type ExportCol } from '../../lib/export';
-import { useToast } from '../../context/ToastContext';
-import { nf, fmtDate } from '../../lib/format';
+import { ReportLoader } from '../../components/ui/ReportLoader';
+import { Button } from '../../components/ui/Button';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { Field, SelectField } from '../../components/shared/ui/Fields';
+import { DateRangeFields } from '../../components/ui/DateRangeFields';
+import { PageHeader } from '../../components/ui/PageHeader';
+import { Panel } from '../../components/ui/Panel';
+import { Segmented } from '../../components/ui/Segmented';
 import { cn } from '../../lib/cn';
-import { todayISO } from '../../lib/format';
-import { DEFAULT_MILK, DEFAULT_SHIFT, GLOBALLABELS, GLOBALSMILK, GLOBALSSHIFT } from '../../lib/global';
-import { useCentreIds } from '../../hooks/useCentres';
-import { PlantMccField, SubmitButton } from '../../components/ReportFilters';
-import { useQuery } from '../../hooks/useQuery';
-import { fetchVlccCollection } from '../../services/vlcc/vlcc.api';
-import { mapVlcc } from '../../services/mappers/vlcc.mapper';
-import { vlcStatus, type StatusRow } from '../../services/mappers/report.mapper';
-import { vlccCode, vlccTitle } from '../../services/vlcc/names';
-import type { MilkCode, RawVlccRow, ShiftCode } from '../../services/types/raw';
-
-type Show = 'all' | 'active' | 'inactive';
+import { nf, toISO } from '../../lib/shared/format';
+import { titleCase } from '../../lib/titleCase';
+import { validateDateRange, validatePastLimit } from '../../lib/dateRange';
+import { Toast } from '../../components/ui/Toast';
+import { useToast } from '../../hooks/useToast';
 
 
-const StatusCard: React.FC<{ r: StatusRow; index: number }> = ({ r, index }) => {
-  const still = useReducedMotion();
-  return (
-    <motion.div layout initial={{ opacity: 0, y: 16, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={{ delay: Math.min(index, 12) * 0.04, type: 'spring', damping: 22 }} whileHover={{ y: -4 }}>
-      <Card className={cn('h-full p-4 text-center transition-colors', r.active ? 'hover:border-ok/60' : 'hover:border-danger/50')}>
-        <p className="truncate font-display text-sm font-extrabold uppercase tracking-tight" title={vlccTitle(r.vlccid, r.village)}>{vlccTitle(r.vlccid, r.village)}</p>
-        <p className="mt-0.5 text-xs font-semibold text-mute tnum">{vlccCode(r.vlccid)}</p>
 
-        <div className="relative mx-auto my-4 grid h-14 w-14 place-items-center">
-          {r.active ? (
-            <>
-              {!still && <span className="absolute inset-0 animate-ring rounded-full bg-ok/30" />}
-              <span className="relative grid h-14 w-14 place-items-center rounded-full bg-ok/15 text-ok"><Wifi size={26} /></span>
-            </>
-          ) : (
-            <motion.span
-              className="relative grid h-14 w-14 place-items-center rounded-full bg-danger/12 text-danger"
-              animate={still ? undefined : { rotate: [0, -10, 10, -7, 7, 0] }}
-              transition={{ duration: 0.9, repeat: Infinity, repeatDelay: 3.5 }}
-            >
-              <WifiOff size={26} />
-            </motion.span>
-          )}
-        </div>
+type ShiftFilter = Shift | 'both';
 
-        <Badge tone={r.active ? 'ok' : 'danger'} dot>{r.active ? 'Active' : 'In Active'}</Badge>
+const SHIFT_FILTER_OPTIONS: { value: ShiftFilter; label: string }[] = [...SHIFT_OPTIONS, { value: 'both', label: 'Both' }];
 
-        <dl className="mt-3 space-y-1 text-xs">
-          <div className="flex items-center justify-between rounded-lg bg-soft px-2.5 py-1.5"><dt className="font-semibold text-mute">Lit</dt><dd className="font-bold tnum">{r.liter.toFixed(2)}</dd></div>
-          <div className="flex items-center justify-between rounded-lg bg-soft px-2.5 py-1.5"><dt className="font-semibold text-mute">Fat</dt><dd className="font-bold tnum">{r.fat.toFixed(2)}</dd></div>
-          <div className="flex items-center justify-between rounded-lg bg-soft px-2.5 py-1.5"><dt className="font-semibold text-mute">SNF</dt><dd className="font-bold tnum">{r.snf.toFixed(2)}</dd></div>
-        </dl>
-        {r.lastDate && <p className="mt-2 text-[11px] text-mute">Last milk: {r.lastDate}</p>}
-      </Card>
-    </motion.div>
-  );
+
+interface Filters {
+  plant: string;
+  shift: ShiftFilter;
+  fromDate: string;
+  toDate: string;
+}
+
+
+interface VlcTile {
+  id: string;
+  route: string;
+  name: string;
+  active: boolean;
+  lit: number;
+  fat: number;
+  snf: number;
+}
+
+
+interface FilterProps {
+  value: Filters;
+  plantOptions: { value: string; label: string }[];
+  onChange: (patch: Partial<Filters>) => void;
+  onSubmit: () => void;
+  error?: string;
+  loading?: boolean;
+}
+
+const SEGMENT = 'w-full [&>button]:h-9 [&>button]:flex-1';
+
+const VlcStatusFilters: React.FC<FilterProps> = ({ value, plantOptions, onChange, onSubmit, error, loading }) => (
+  <section aria-label="MCC/VLC Info" className="overflow-hidden rounded-2xl border border-line bg-panel shadow-card">
+    <header className="flex items-center gap-3 border-b border-line bg-gradient-to-r from-brand/10 via-brand/[0.03] to-transparent px-4 py-3.5 sm:px-5">
+      <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand text-brand-ink shadow-card">
+        <SlidersHorizontal size={17} aria-hidden />
+      </span>
+      <div>
+        <h2 className="font-display text-base font-semibold leading-tight">MCC/VLC Info</h2>
+        <p className="text-xs text-mute">Pick the plant, shift and dates, then press Submit.</p>
+      </div>
+    </header>
+
+    <form
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit();
+      }}
+      className="grid gap-x-4 gap-y-4 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-12"
+    >
+      <SelectField wrapperClassName="xl:col-span-3" label="Plant/MCC Name" value={value.plant} onChange={(plant) => onChange({ plant })} options={plantOptions} />
+      <Field label="Shift" className="xl:col-span-3">
+        <Segmented<ShiftFilter> label="Shift" value={value.shift} onChange={(shift) => onChange({ shift })} options={SHIFT_FILTER_OPTIONS} className={SEGMENT} />
+      </Field>
+
+      <div className="sm:col-span-2 xl:col-span-6">
+        <DateRangeFields
+          from={value.fromDate}
+          to={value.toDate}
+          onChange={({ from, to }) =>
+            onChange({
+              ...(from !== undefined ? { fromDate: from } : {}),
+              ...(to !== undefined ? { toDate: to } : {}),
+            })
+          }
+          error={error}
+        />
+      </div>
+
+      <div className="sm:col-span-2 xl:col-span-12">
+        <Button type="submit" size="lg" disabled={loading} icon={<Search size={16} aria-hidden />} className="group h-11 w-full bg-gradient-to-r from-brand to-glow">
+          Submit
+        </Button>
+      </div>
+    </form>
+  </section>
+);
+
+
+const defaults = (): Filters => {
+  const today = toISO(new Date());
+ 
+  return { plant: '', shift: 'both', fromDate: today, toDate: today };
 };
 
+const Tile: React.FC<{ tile: VlcTile }> = ({ tile }) => (
+  <li
+    className={cn(
+      'flex flex-col items-center rounded-xl border p-4 text-center transition hover:-translate-y-0.5 hover:shadow-card',
+      tile.active ? 'border-ok/30 bg-ok/[0.06]' : 'border-danger/25 bg-danger/[0.04]',
+    )}
+  >
+    <p className="font-display text-sm font-bold tracking-wide">{tile.name}</p>
+    {tile.id && <p className="tnum text-sm font-semibold text-mute">{tile.id}</p>}
+    <span className={cn('my-3 grid h-11 w-11 place-items-center rounded-xl', tile.active ? 'bg-ok/15 text-ok' : 'bg-danger/12 text-danger')}>
+      {tile.active ? <Wifi size={22} aria-label="Active" /> : <WifiOff size={22} aria-label="Inactive" />}
+    </span>
+    <dl className="tnum space-y-0.5 text-xs font-semibold">
+      <div>Lit : {nf(tile.lit, 2)}</div>
+      <div>Fat : {nf(tile.fat, 2)}</div>
+      <div>SNF : {nf(tile.snf, 2)}</div>
+    </dl>
+  </li>
+);
+
 const VlcStatus: React.FC = () => {
-  const today = todayISO();
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const centres = useMilkCenterOptions();
+  const [draft, setDraft] = useState<Filters>(defaults);
+  const [applied, setApplied] = useState<Filters>(defaults);
+  const scope = useReportScope(centres, draft.plant, '', true);
+  const plantOptions = scope.plantOptions;
+  const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState<string | undefined>();
   const toast = useToast();
-  const allIds = useCentreIds();
 
-  const [milk, setMilk] = useState<MilkCode>(DEFAULT_MILK);
-  const [shift, setShift] = useState<ShiftCode>(DEFAULT_SHIFT);
-  const [from, setFrom] = useState(today);
-  const [to, setTo] = useState(today);
-  const [applied, setApplied] = useState({ from: today, to: today, shift: DEFAULT_SHIFT as ShiftCode, milk: DEFAULT_MILK as MilkCode, ids: [] as string[] });
-  const [show, setShow] = useState<Show>('all');
-  const [needle, setNeedle] = useState('');
-
-  const hasAppliedCentre = applied.ids.length > 0;
-  const scopeIds = applied.ids;
-
-  const key = `vlcstatus:${applied.from}:${applied.to}:${applied.shift}:${applied.milk}:${applied.ids.join(',')}`;
-  const q = useQuery<RawVlccRow>(hasAppliedCentre ? key : null, (emit) =>
-    fetchVlccCollection({ from: applied.from, to: applied.to, shift: applied.shift, milk: applied.milk, vlccIds: scopeIds, priority: 0 }, emit));
-
-  const mapped = useMemo(() => mapVlcc(q.rows), [q.rows]);
-  const all = useMemo(() => vlcStatus(scopeIds, mapped, (id) => vlccTitle(id)),
+  const plantIds = useMemo(() => centres.filter((c) => applied.plant === 'all' || c.mccId === applied.plant).map((c) => c.id), [centres, applied.plant]);
+  const live = useMilkVlccEntries({ from: applied.fromDate, to: applied.toDate, shift: applied.shift, milk: 'both', vlccIds: plantIds }, submitted && plantIds.length > 0);
   
-    [mapped, applied.ids]);
+  const loading = live.fetching;
+  const tiles = useMemo(() => centres.filter((c) => applied.plant === 'all' || c.mccId === applied.plant).map((c) => { const list = live.rows.filter((r) => r.vlccid === c.id && (applied.shift === 'both' || r.shift === applied.shift)); const lit = list.reduce((a,r)=>a+r.liter,0); return { id:c.code || c.id, route:c.mccId, name:titleCase(c.name || c.id), active:lit>0, lit, fat:lit?list.reduce((a,r)=>a+r.fat*r.liter,0)/lit:0, snf:lit?list.reduce((a,r)=>a+r.snf*r.liter,0)/lit:0 }; }), [centres, live.rows, applied]);
 
-  const activeCount = all.filter((r) => r.active).length;
-  const shown = all
-    .filter((r) => show === 'all' || (show === 'active') === r.active)
-    .filter((r) => !needle.trim() || `${vlccTitle(r.vlccid, r.village)} ${r.vlccid} ${vlccCode(r.vlccid)}`.toLowerCase().includes(needle.trim().toLowerCase()));
-  const totalLit = all.reduce((a, r) => a + r.liter, 0);
-  const avgFat = totalLit ? all.reduce((a, r) => a + r.liter * r.fat, 0) / totalLit : 0;
-  const shownActive = shown.filter((r) => r.active).length;
-  const shownLitres = shown.reduce((a, r) => a + r.liter, 0);
-
-  const loading = q.status === 'loading' || (q.fetching && q.rows.length === 0);
-  const err = q.status === 'error';
-  const statError = err ? q.error?.message : undefined;
-  const exportCols: ExportCol<StatusRow>[] = [
-    { header: 'VLC Id', value: (r) => vlccCode(r.vlccid) },
-    { header: 'Centre', value: (r) => vlccTitle(r.vlccid, r.village) },
-    { header: 'Status', value: (r) => r.active ? 'Active' : 'Inactive' },
-    { header: 'Litres', value: (r) => r.liter.toFixed(2) },
-    { header: 'Fat', value: (r) => r.fat.toFixed(2) },
-    { header: 'SNF', value: (r) => r.snf.toFixed(2) },
-    { header: 'Last milk date', value: (r) => r.lastDate || '—' },
-  ];
-  const run = (kind: ExportKind) => {
-    const name = `vlc-status-${applied.from}-to-${applied.to}`;
-    const cols = exportCols.filter((c) => c.header !== 'Last milk date' || shown.some((r) => r.lastDate));
-    if (kind === 'pdf') {
-      exportPDF(name, cols, shown, {
-        subtitle: `Centre activity · ${fmtDate(applied.from)} to ${fmtDate(applied.to)}`,
-        meta: [['Centre', GLOBALLABELS.allCentres], ['Shift', GLOBALSSHIFT.shiftOptions.find((s) => s.Id === applied.shift)?.Name ?? applied.shift], ['Status filter', show]],
-        summary: [
-          { label: 'Centres', value: nf(shown.length) },
-          { label: 'Active', value: nf(shownActive), tone: 'ok' },
-          { label: 'Inactive', value: nf(shown.length - shownActive), tone: 'danger' },
-          { label: 'Total litres', value: nf(shownLitres, 2) },
-        ],
-        note: 'A centre is active when portal VLC collection reports litres in the selected date range and shift.',
-      });
-      toast('Print dialog opened — choose Save as PDF to download');
-    } else if (kind === 'csv') {
-      exportCSV(name, cols, shown);
-      toast('CSV file downloaded');
-    } else {
-      exportExcel(name, cols, shown);
-      toast('XLS file downloaded');
+  const allPlants = applied.plant === 'all';
+  const groups = useMemo(() => {
+    const names = new Map(plantOptions.map((p) => [p.value, p.label]));
+    const byRoute = new Map<string, VlcTile[]>();
+    for (const t of tiles) {
+      const list = byRoute.get(t.route);
+      if (list) list.push(t); else byRoute.set(t.route, [t]);
     }
+    const order = [...names.keys(), ...[...byRoute.keys()].filter((k) => !names.has(k))];
+    return order.filter((k) => byRoute.has(k)).map((k) => ({ route: k, name: names.get(k) ?? k, tiles: byRoute.get(k)! }));
+  }, [tiles, plantOptions]);
+ 
+  // every plant and every VLC stays on screen: a VLC with no milk in the chosen dates is shown as Inactive, never hidden
+  const shownGroups = groups;
+  const shownTiles = shownGroups.flatMap((g) => g.tiles);
+  const active = shownTiles.filter((t) => t.active).length;
+
+  const submit = () => {
+    const rangeError = validateDateRange(draft.fromDate, draft.toDate) ?? validatePastLimit(draft.fromDate);
+    if (rangeError) {
+      setError(rangeError);
+      toast.show(rangeError, 'warn');
+      return;
+    }
+    setError(undefined);
+    const next = { ...draft, plant: scope.plant };
+    if (submitted && JSON.stringify(applied) === JSON.stringify(next)) { live.retry(); }
+    setApplied(next);
+    setSubmitted(true);
+   
+    window.setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
   };
 
   return (
-    <ReportPage title="VLC Status" subtitle="Check whether a selected centre sent milk for the chosen dates and shift.">
+    <div className="space-y-4 sm:space-y-5">
+      <PageHeader className="mb-5 sm:mb-6" title="VLC Status" subtitle="Which centres are online and reporting." />
 
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <StatCard label="Centres" value={all.length} icon={<Activity size={18} />} tone="text-brand" hint={`${activeCount} active`} loading={loading} error={statError} onRetry={q.retry} idle={!hasAppliedCentre} compact />
-        <StatCard label="Active" value={activeCount} icon={<Wifi size={18} />} tone="text-ok" hint="Sent milk" loading={loading} error={statError} onRetry={q.retry} idle={!hasAppliedCentre} compact />
-        <StatCard label="In Active" value={all.length - activeCount} icon={<WifiOff size={18} />} tone="text-danger" hint="No milk received" loading={loading} error={statError} onRetry={q.retry} idle={!hasAppliedCentre} compact />
-        <StatCard label="Total litres" value={totalLit} decimals={1} icon={<Droplets size={18} />} tone="text-buffalo" hint={`Avg fat ${avgFat.toFixed(2)}`} loading={loading} error={statError} onRetry={q.retry} idle={!hasAppliedCentre} compact />
+      <VlcStatusFilters value={{ ...draft, plant: scope.plant }} plantOptions={plantOptions} onChange={(patch) => {
+        setDraft((d) => ({ ...d, ...patch }));
+        // the data is already loaded for both shifts: the shift filter only changes what is shown, so it applies at once
+        if (submitted && 'shift' in patch) setApplied((a) => ({ ...a, shift: patch.shift as Filters['shift'] }));
+      }} onSubmit={submit} error={error} loading={loading} />
+
+      {live.error && <div role="alert" className="rounded-xl border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger">{live.error} <button className="ml-2 underline" onClick={live.retry}>Retry</button></div>}
+
+      <div ref={resultsRef} className="scroll-mt-20">
+      <Panel
+        title="VLC Active/In Active"
+        action={
+          submitted && !loading && (
+          <div className="flex items-center gap-2">
+            <Badge tone="ok">Active {active}</Badge>
+            <Badge tone="danger">Inactive {shownTiles.length - active}</Badge>
+          </div>
+          )
+        }
+      >
+        {!submitted ? (
+          <EmptyState icon={SlidersHorizontal} title="Set your filters first" text="Choose the options above and press Submit to load the data." />
+        ) : loading ? (
+          <ReportLoader label="Loading VLC status…" done={live.done} total={live.total} />
+        ) : tiles.length === 0 ? (
+          <EmptyState icon={WifiOff} title="No VLC found" text="This plant has no VLC yet." />
+        ) : (
+          <div className="space-y-6">
+            {shownGroups.map((g) => {
+              const on = g.tiles.filter((t) => t.active).length;
+              return (
+                <section key={g.route} aria-label={g.name}>
+                  {allPlants && (
+                    <header className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
+                      <h3 className="font-display text-sm font-bold">{g.name}</h3>
+                      
+                      {shownGroups.length > 1 && (
+                        <div className="flex items-center gap-2">
+                          <Badge tone="ok">Active {on}</Badge>
+                          <Badge tone="danger">Inactive {g.tiles.length - on}</Badge>
+                        </div>
+                      )}
+                    </header>
+                  )}
+                  <ul className={'grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6'}>
+                    {g.tiles.map((t, i) => (
+                      <Tile key={`${t.id}-${t.name}-${i}`} tile={t} />
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
+          </div>
+        )}
+      </Panel>
       </div>
 
-      <Reveal delay={0.05}>
-        <Card>
-          <CardHeader title={<CardTitle icon={Activity}>MCC/VLC Info</CardTitle>} />
-          <div className="grid gap-x-4 gap-y-3 px-5 pb-5 pt-3 sm:px-6 sm:pb-6 sm:grid-cols-2 lg:grid-cols-6">
-            <PlantMccField />
-            <Field label={GLOBALLABELS.milkType}>
-              <Select value={milk} onChange={(e) => setMilk(e.target.value as MilkCode)}>
-                {GLOBALSMILK.milkOptions.map((m) => <option key={m.Id} value={m.Id}>{m.Name}</option>)}
-              </Select>
-            </Field>
-            <Field label={GLOBALLABELS.shift}>
-              <Select value={shift} onChange={(e) => setShift(e.target.value as ShiftCode)}>
-                {GLOBALSSHIFT.shiftOptions.map((m) => <option key={m.Id} value={m.Id}>{m.Name}</option>)}
-              </Select>
-            </Field>
-            <Field label={GLOBALLABELS.fromDate}><Input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></Field>
-            <Field label={GLOBALLABELS.toDate}><Input type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} /></Field>
-            <SubmitButton className="sm:col-span-2 lg:col-span-1" loading={q.fetching && q.rows.length === 0} disabled={allIds.length === 0} onClick={() => setApplied({ from, to, shift, milk, ids: allIds })} />
-          </div>
-        </Card>
-      </Reveal>
-
-      <Reveal delay={0.1}>
-        <Card>
-          <ReportBar count={shown.length} hideCount={loading || err} disabled={loading || err || shown.length === 0} kinds={['xls', 'pdf', 'csv']} onExport={run} source={<ReportDataBadge state={{ fetching: q.fetching, stale: q.stale, updatedAt: q.updatedAt, failed: q.failed, total: q.total, error: q.error, hasData: q.rows.length > 0 }} />} />
-          <CardHeader
-            title={<CardTitle icon={Wifi} tone="text-ok">VLC Active/In Active</CardTitle>}
-            subtitle={!loading && !err ? `${activeCount} of ${all.length} centres are active` : undefined}
-            action={
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="overflow-x-auto">
-                  <Segmented value={show} onChange={setShow} options={[{ value: 'all', label: `All ${all.length}` }, { value: 'active', label: `Active ${activeCount}` }, { value: 'inactive', label: `In Active ${all.length - activeCount}` }]} />
-                </div>
-                <div className="w-48"><Input icon={<Search size={16} />} placeholder="Find a centre" value={needle} onChange={(e) => setNeedle(e.target.value)} /></div>
-              </div>
-            }
-          />
-          {!hasAppliedCentre ? (
-            <p className="px-6 py-8 text-center text-sm text-mute">Select a centre and press Submit to check its status.</p>
-          ) : <div className="p-5 sm:p-6">
-            {loading ? (
-              <MilkLoader label="Checking selected centre…" />
-            ) : (
-              <QueryBoundary q={q} skeleton={<MilkLoader label="Checking selected centre…" />} showWhenEmpty>
-                {shown.length === 0 ? (
-                  <p className="py-10 text-center text-sm text-mute">No centre matches this filter.</p>
-                ) : (
-                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6">
-                    <AnimatePresence mode="popLayout">
-                      {shown.map((r, i) => <StatusCard key={r.vlccid} r={r} index={i} />)}
-                    </AnimatePresence>
-                  </div>
-                )}
-                <p className="mt-5 flex items-center gap-1.5 text-xs text-mute"><FlaskConical size={13} />A centre is Active when it has litres in the chosen dates and shift. Fat and SNF are weighted by litres.</p>
-              </QueryBoundary>
-            )}
-          </div>
-          }
-        </Card>
-      
-      </Reveal>
-    </ReportPage>
+      <Toast message={toast.message} onClose={toast.close} />
+    </div>
   );
 };
 

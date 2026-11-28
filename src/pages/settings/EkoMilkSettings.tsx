@@ -29,7 +29,7 @@ import { CardTitle, ReportPage, Reveal } from "../../components/ReportKit";
 import { useToast } from "../../context/ToastContext";
 import { useCenters } from "../../hooks/useSessionData";
 import { getSession } from "../../services/session";
-import { vlccCode, vlccOption } from "../../services/vlcc/names";
+import { vlccOption } from "../../services/vlcc/names";
 import { ApiError } from "../../services/http/errors";
 import { todayISO } from "../../lib/format";
 import { DEFAULT_SHIFT, GLOBALSSHIFT } from "../../lib/global";
@@ -208,6 +208,16 @@ const RecordsTable: React.FC<{
         </button>
       );
     }
+    if (/reject/i.test(r.status)) {
+      return (
+        <X
+          size={20}
+          strokeWidth={2.5}
+          className="mx-auto text-red-600"
+          aria-label={r.status}
+        />
+      );
+    }
     return (
       <CheckCheck
         size={20}
@@ -255,12 +265,16 @@ const RecordsTable: React.FC<{
               <th rowSpan={2} className={headCell}>
                 Status
               </th>
-              <th rowSpan={2} className={headCell}>
-                Applied Date
-              </th>
-              <th rowSpan={2} className={headCell}>
-                Applied Time
-              </th>
+              {kind === "eko" && (
+                <>
+                  <th rowSpan={2} className={headCell}>
+                    Applied Date
+                  </th>
+                  <th rowSpan={2} className={headCell}>
+                    Applied Time
+                  </th>
+                </>
+              )}
               <th rowSpan={2} className={`${headCell} text-center`}>
                 Action
               </th>
@@ -284,7 +298,7 @@ const RecordsTable: React.FC<{
                     <td className={`${cell} whitespace-nowrap`}>
                       {r.entryDate}
                     </td>
-                    <td className={cell}>{vlccCode(r.stationId)}</td>
+                    <td className={cell}>{r.stationId}</td>
                     {six(r).map((v, i) => (
                       <td key={i} className={`${cell} ${TINTS[i]}`}>
                         {v}
@@ -324,7 +338,7 @@ const RecordsTable: React.FC<{
                   <td
                     className={`${cell} ${ln.label ? "font-bold italic" : ""}`}
                   >
-                    {ln.label ?? vlccCode(r.stationId)}
+                    {ln.label ?? r.stationId}
                   </td>
                   {ln.values.map((v, i) => (
                     <td key={i} className={`${cell} ${TINTS[i]}`}>
@@ -340,16 +354,6 @@ const RecordsTable: React.FC<{
                     </td>
                   )}
                   {li === 0 && (
-                    <td rowSpan={3} className={`${cell} whitespace-nowrap`}>
-                      {r.appliedDate}
-                    </td>
-                  )}
-                  {li === 0 && (
-                    <td rowSpan={3} className={`${cell} whitespace-nowrap`}>
-                      {r.appliedTime}
-                    </td>
-                  )}
-                  {li === 0 && (
                     <td rowSpan={3} className={`${cell} text-center`}>
                       {action(r)}
                     </td>
@@ -360,11 +364,11 @@ const RecordsTable: React.FC<{
             {slice.length === 0 && (
               <tr>
                 {loading ? (
-                  <td colSpan={12} className="p-0">
+                  <td colSpan={kind === "control" ? 10 : 12} className="p-0">
                     <MilkLoader label="Loading records…" />
                   </td>
                 ) : (
-                  <td colSpan={12} className={`${cell} py-8 text-center text-mute`}>
+                  <td colSpan={kind === "control" ? 10 : 12} className={`${cell} py-8 text-center text-mute`}>
                     {emptyText}
                   </td>
                 )}
@@ -401,9 +405,9 @@ const RecordsTable: React.FC<{
                     </span>
                   </p>
                   <p className="text-mute">
-                    {r.entryDate} · Station {vlccCode(r.stationId)}
+                    {r.entryDate} · Station {r.stationId}
                   </p>
-                  {(r.appliedDate || r.appliedTime) && (
+                  {kind === "eko" && (r.appliedDate || r.appliedTime) && (
                     <p className="text-mute">
                       Applied {r.appliedDate} {r.appliedTime}
                     </p>
@@ -462,6 +466,8 @@ type Tab = "calibration" | "tools" | "history";
 type Adj = Record<keyof Quality6, number>;
 
 const STEP = 0.02;
+const ADJ_MIN = -2.5;
+const ADJ_MAX = 2.5;
 const zeroAdj = (): Adj => ({
   cowFat: 0,
   cowSnf: 0,
@@ -471,7 +477,9 @@ const zeroAdj = (): Adj => ({
   mixSnf: 0,
 });
 const r2 = (n: number) => Math.round(n * 100) / 100;
-const clampAdj = (n: number) => r2(n);
+
+const clampAdj = (n: number) => r2(Math.min(ADJ_MAX, Math.max(ADJ_MIN, n)));
+
 const num = (v: string) => {
   const n = Number(v);
   return v === "" || Number.isNaN(n) ? 0 : n;
@@ -493,7 +501,7 @@ const MILKS: Array<{
     fat: "buffFat",
     snf: "buffSnf",
   },
-  { key: "mix", label: "Mixed", dot: "bg-goat", fat: "mixFat", snf: "mixSnf" },
+  { key: "mix", label: "Mixed", dot: "bg-mix", fat: "mixFat", snf: "mixSnf" },
 ];
 const FIELD_LABEL: Record<keyof Quality6, string> = {
   cowFat: "Cow FAT",
@@ -684,7 +692,7 @@ const CalibrationCard: React.FC<{ ids: string[] }> = ({ ids }) => {
     setPassApply(false);
   };
 
-  // Same as the original "Show" button: values are only read when asked for.
+  
   const show = async () => {
     if (!center) {
       toast("Select a center first", "warn");
@@ -783,14 +791,19 @@ const CalibrationCard: React.FC<{ ids: string[] }> = ({ ids }) => {
       return;
     }
 
-    try {
-      await updateEkoPassword(cred, passApply);
+    if (!passApply) {
+      
       toast("Eko calibration saved successfully!");
-    } catch (e) {
-      toast(
-        `Calibration saved, but the password was not updated: ${message(e, "please try again")}`,
-        "warn",
-      );
+    } else {
+      try {
+        await updateEkoPassword(cred, true);
+        toast("Eko calibration saved successfully!");
+      } catch (e) {
+        toast(
+          `Calibration saved, but the password was not updated: ${message(e, "please try again")}`,
+          "warn",
+        );
+      }
     }
     setReview(false);
     resetEntry();
@@ -932,7 +945,16 @@ const CalibrationCard: React.FC<{ ids: string[] }> = ({ ids }) => {
                 <Input readOnly value={cred.pcbSerial} />
               </Field>
               <Field label="Current Password">
-                <PassInput readOnly value={cred.currentPass} />
+                <PassInput
+                  value={cred.currentPass}
+                  disabled={!center}
+                  onChange={(v) =>
+                    setCred((c) => ({
+                      ...c,
+                      currentPass: v.replace(/\D/g, "").slice(0, 6),
+                    }))
+                  }
+                />
               </Field>
               <div className="flex items-end gap-2">
                 <div className="min-w-0 flex-1">

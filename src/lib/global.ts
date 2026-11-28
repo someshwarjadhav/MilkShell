@@ -1,5 +1,4 @@
 
-
 export interface GlobalData {
   plantid: string | null;
   sessionid: string | null;
@@ -27,7 +26,7 @@ export const GLOBALS: GlobalData = {
 };
 
 export const GLOBALPAGESIZE = {
-  defaultPageSize: [{ size: 10 }],
+  defaultPageSize: [{ size: 100 }],
 };
 
 const MILK_OPTIONS = [
@@ -72,6 +71,8 @@ export const GLOBALLABELS = {
   allCentres: 'All',
 } as const;
 
+/** Same as the STIPL portal: Result per page 100 / 200 / 300 (100 by default) on every table. */
+export const PAGE_SIZE_OPTIONS: number[] = [100, 200, 300];
 export const DEFAULT_PAGE_SIZE: number = GLOBALPAGESIZE.defaultPageSize[0].size;
 
 export const limitLength = (value: string, max: number) => (value.length > max ? value.slice(0, max) : value);
@@ -97,7 +98,6 @@ export class Pagination<T = unknown> {
     const startIndex = (page - 1) * this.pageSize;
     this.paginatedData = this.data.slice(startIndex, startIndex + this.pageSize);
   }
-
   setPageSize(size: number) {
     this.pageSize = size;
     this.setPage(1);
@@ -139,6 +139,3 @@ export class Pagination<T = unknown> {
     return Array.from(Array(endPage + 1 - startPage).keys()).map((i) => startPage + i);
   }
 }
-
-/** Same as the STIPL portal: Result per page 100 / 200 / 300 (used by the SmartX service layer). */
-export const PAGE_SIZE_OPTIONS: number[] = [100, 200, 300];

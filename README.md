@@ -11,6 +11,15 @@ npm run build    # TypeScript check and production build
 npm run preview  # Preview the production build
 ```
 
+## SmartX parity
+
+The data layer and every page now match the SmartX project: same services/APIs (`src/services`), DPU helpers, hooks, Excel exporters, PDF, print and bill builders, pages and routes (`src/App.tsx`). Only the look is Dhara Dairy: colours and fonts come from the CSS variables in `src/index.css`, and the PDF, print and Excel exports read the same palette (teal), so they match the screen.
+
+- Shared components that have the same name as a Dhara component (Button, Fields, PageHeader, ...) live in `src/components/shared/` so nothing is overwritten.
+- Print/PDF colours: `src/lib/farmerBillPrint.ts`, `vlcBillPrint.ts`, `vlcBillHtml.ts`, `portalExport.ts`, `exporters.ts`.
+- Sign-in uses the real API (static login is off, same as SmartX). `/register` opens the sign-up form.
+
+
 ## Login (real API)
 
 Sign-in calls `POST /home/userlogin` on the SmartX server. The body is `{ "payload": "<base64 ciphertext>:<base64 iv>" }` (AES-CBC) and the reply is `{ "data": "<ciphertext>:<iv>" }`.
@@ -111,7 +120,7 @@ All portal calls live in `src/services/`, one service file per resource:
 | `mappers/*.mapper.ts` | The only place that turns strings into numbers and normalises C/B/M, E/M/Z, Cow/Buffalo/Mix (VLC, farmer, dashboard trend, centres). |
 | `utils/` | Milk kinds, date helpers, number parsing. |
 
-Hooks live in `src/hooks/`: `useQuery.ts` (per-widget loading / error / retry, one shared request per query, last good result cached in localStorage) and `useSmartxData.ts`.
+Hooks live in `src/hooks/`: `useQuery.ts` (per-widget loading / error / retry, one shared request per query, last good result cached in localStorage) and `useMilkData.ts`.
 
 The Dashboard "Monthly collection" graph has a centre dropdown that lists villages by name (`services/vlcc/villages.ts` seeds the names; login and loaded rows override them): **All** merges `dashboardLinechart` of every VLC, a single centre calls it with that `vlccid` only.
 

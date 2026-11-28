@@ -4,9 +4,10 @@ import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CornerDownLeft, Search } from 'lucide-react';
 import { flattenNav, useNav } from './nav';
-import { useFarmerMaster, useSamples } from '../hooks/useSmartxData';
+import { useFarmerMaster, useSamples } from '../hooks/useMilkData';
 import { buildFarmerBook } from '../services/farmer/farmerBook';
-import { addDays, farmerCode, todayISO } from '../lib/format';
+import { addDays, todayISO } from '../lib/format';
+import { farmerCode } from '../services/account/voucher.common';
 import { cn } from '../lib/cn';
 import { vlccOption } from '../services/vlcc/names';
 

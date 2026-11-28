@@ -11,14 +11,15 @@ import { DataTable, type Column } from '../components/ui/DataTable';
 import { StatCard } from '../components/ui/StatCard';
 import { PageHeader } from '../components/ui/PageHeader';
 import { KindChip } from '../components/KindChip';
-import { LoadingBlock, Notice } from '../components/Widget';
+import { Notice } from '../components/Widget';
+import { MilkLoader } from '../components/MilkLoader';
 import { vlccTitle } from '../services/vlcc/names';
 import { flagOf, FLAG_META } from '../lib/quality';
 import { addDays, nf, todayISO } from '../lib/format';
 import { KIND_META, type Kind } from '../services/utils/milk';
 import { isoFromTrdate } from '../services/utils/date';
 import { sampleStamp } from '../services/farmer/farmerBook';
-import { isLoadingQ, useSamples } from '../hooks/useSmartxData';
+import { isLoadingQ, useSamples } from '../hooks/useMilkData';
 import type { FarmerRow } from '../services/mappers/farmer.mapper';
 import type { Flag } from '../types';
 
@@ -78,7 +79,7 @@ const Quality: React.FC = () => {
     <div className="space-y-6">
       <PageHeader title="Quality watch" subtitle="Real samples from the portal that look thin or watered. Limits are set in Settings." actions={<Segmented value={days} onChange={setDays} options={[{ value: '1', label: 'Today' }, { value: '7', label: '7 days' }, { value: '30', label: '30 days' }]} />} />
       <Notice q={q} />
-      {isLoadingQ(q) ? <LoadingBlock height="h-72" q={q} /> : (
+      {isLoadingQ(q) ? <MilkLoader label="Loading quality data…" /> : (
         <>
           <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
             <StatCard label="Water suspected" value={count('water')} icon={<Droplet size={18} />} tone="text-danger" hint="SNF far below the limit" />
@@ -106,7 +107,7 @@ const Quality: React.FC = () => {
             </Card>
             <Card>
               <CardHeader title="Farmers to talk to" subtitle="Highest share of flagged samples" />
-              <div className="mt-3"><DataTable columns={rcols} rows={ranks} rowKey={(r) => r.id} pageSize={8} pageSizes={[8]} empty={<p className="px-6 py-10 text-center text-sm text-mute">No farmer has flagged samples in this period.</p>} /></div>
+              <div className="mt-3"><DataTable columns={rcols} rows={ranks} rowKey={(r) => r.id} pageSize={10} empty={<p className="px-6 py-10 text-center text-sm text-mute">No farmer has flagged samples in this period.</p>} /></div>
             </Card>
           </div>
 

@@ -1,4 +1,4 @@
-import { asFlag } from "../report/report.api.ts";
+import { asFlag } from "../report/report.api";
 import { dpuGet } from "../http/dpu";
 import {
   isObj,
@@ -207,8 +207,6 @@ export function parseMenu(json: unknown): MenuNode[] {
     }
     roots.push(node);
   }
-  if (!roots.length && json !== null && json !== undefined)
-    console.warn("[menu] no menu rows could be read from the reply:", json);
   return roots;
 }
 
@@ -251,6 +249,8 @@ const ROUTES: Array<{ to: string; aliases: string[] }> = [
   { to: "/master/farmer-master", aliases: ["farmermaster"] },
   { to: "/master/excel-rate-upload", aliases: ["excelrateupload", "ratemaster"] },
   { to: "/master/rate-status", aliases: ["ratestatus"] },
+  { to: "/master/deduction-master", aliases: ["deductionmaster", "headmaster"] },
+  { to: "/billing/deduction-priority", aliases: ["deductionpriority"] },
   { to: "/settings/mobile-app", aliases: ["mobileappsettings"] },
   { to: "/settings/eko-milk-settings", aliases: ["ekomilksettings"] },
   { to: "/settings/dpu-settings", aliases: ["dpusettings"] },
@@ -311,10 +311,6 @@ const ROUTES: Array<{ to: string; aliases: string[] }> = [
   },
   { to: "/reports/variance", aliases: ["variancereport", "variance"] },
   { to: "/reports/cda", aliases: ["cdareport", "collectioncda"] },
-  { to: "/administrator/bill-freeze", aliases: ["billfreeze", "billunfreeze", "unfreeze"] },
-  { to: "/administrator/dpu-sync-async", aliases: ["dpusyncasync", "membersyncasync", "dpusync"] },
-  { to: "/account/payment-voucher", aliases: ["paymentvoucher"] },
-  { to: "/account/receipt-voucher", aliases: ["receiptvoucher"] },
   { to: "/settings", aliases: ["settings"] },
   {
     to: "/contact",

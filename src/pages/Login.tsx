@@ -1,6 +1,6 @@
 import type * as React from "react";
-import { useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
   Eye,
@@ -16,15 +16,34 @@ import { Logo, AnimalHead } from "../components/Illustrations";
 import { MilkTank } from "../components/MilkTank";
 import { Button } from "../components/ui/Button";
 import { Field, Input } from "../components/ui/Fields";
-import { DEV_EMAIL, DEV_PASSWORD } from '../services/config';
+import { DEV_EMAIL, DEV_PASSWORD } from "../services/config";
+import { RegisterForm } from "./RegisterForm";
 
 const Login: React.FC = () => {
   const { login } = useAuth();
-  const [email, setEmail] = useState(DEV_EMAIL);
-  const [password, setPassword] = useState(DEV_PASSWORD);
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  // /register shows the sign-up form in the same screen (same behaviour as SmartX)
+  const mode: "login" | "register" =
+    location.pathname === "/register" ? "register" : "login";
+  const flash = location.state as { notice?: string; email?: string } | null;
+  const [notice, setNotice] = useState(flash?.notice ?? "");
+  const [email, setEmail] = useState(flash?.email ?? DEV_EMAIL);
+  const [password, setPassword] = useState(flash?.email ? "" : DEV_PASSWORD);
   const [show, setShow] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const f = location.state as { notice?: string; email?: string } | null;
+    if (!f?.notice) return;
+    setNotice(f.notice);
+    if (f.email) {
+      setEmail(f.email);
+      setPassword("");
+    }
+  }, [location.state]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -32,7 +51,7 @@ const Login: React.FC = () => {
     setBusy(true);
     setError("");
     const result = await login(email.trim(), password);
-   
+
     if (!result.ok) {
       setError(result.message);
       setBusy(false);
@@ -46,75 +65,121 @@ const Login: React.FC = () => {
           <Logo size={44} />
           <p className="font-display text-2xl font-extrabold">Dhara</p>
         </div>
-        <motion.form
-          onSubmit={submit}
-          className="mx-auto w-full max-w-sm py-10"
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-        >
-          <h1 className="font-display text-3xl font-extrabold leading-tight sm:text-4xl">
-            Every litre, counted at the source
-          </h1>
-          <p className="mt-3 text-mute">
-            Sign in to see what your centres collected this morning, farmer by
-            farmer.
-          </p>
-          <div className="mt-8 space-y-4">
-            <Field label="Email">
-              <Input
-                type="email"
-                autoComplete="username"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                icon={<Mail size={16} />}
-                placeholder="you@example.com"
-                required
-                disabled={busy}
-                className="text-base sm:text-sm"
-              />
-            </Field>
-            <Field label="Password">
-              <div className="relative">
+
+        {mode === "register" ? (
+          <RegisterForm
+            onBackToLogin={() => navigate("/login")}
+            onRegistered={(registeredEmail, message) => {
+              setError("");
+              navigate("/login", {
+                state: { notice: message, email: registeredEmail },
+              });
+            }}
+          />
+        ) : (
+          <motion.form
+            onSubmit={submit}
+            noValidate
+            className="mx-auto w-full max-w-sm py-10"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5 }}
+          >
+            <h1 className="font-display text-3xl font-extrabold leading-tight sm:text-4xl">
+              Every litre, counted at the source
+            </h1>
+            <p className="mt-3 text-mute">
+              Sign in to see what your centres collected this morning, farmer by
+              farmer.
+            </p>
+            <div className="mt-8 space-y-4">
+              <Field label="Email">
                 <Input
-                  type={show ? "text" : "password"}
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  icon={<Lock size={16} />}
-                  placeholder="••••••••"
-                  required
+                  id="login-email"
+                  type="email"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  inputMode="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  icon={<Mail size={16} />}
+                  placeholder="you@example.com"
                   disabled={busy}
-                  className="pr-10 text-base sm:text-sm"
+                  className="text-base sm:text-sm"
                 />
-                <button
-                  type="button"
-                  onClick={() => setShow((s) => !s)}
-                  aria-label={show ? "Hide password" : "Show password"}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-mute hover:text-ink"
+              </Field>
+              <Field label="Password">
+                <div className="relative">
+                  <Input
+                    id="login-password"
+                    type={show ? "text" : "password"}
+                    autoComplete="current-password"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    icon={<Lock size={16} />}
+                    placeholder="••••••••"
+                    disabled={busy}
+                    className="pr-10 text-base sm:text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShow((s) => !s)}
+                    aria-label={show ? "Hide password" : "Show password"}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-mute hover:text-ink"
+                  >
+                    {show ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </Field>
+
+              {notice && !error && (
+                <p
+                  role="status"
+                  className="rounded-xl bg-ok/10 px-3 py-2.5 text-sm font-medium text-ok"
                 >
-                  {show ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
-              </div>
-            </Field>
-            {error && (
-              <p
-                role="alert"
-                className="rounded-xl bg-danger/10 px-3 py-2 text-sm font-medium text-danger"
+                  {notice}
+                </p>
+              )}
+
+              {error && (
+                <p
+                  role="alert"
+                  className="rounded-xl bg-danger/10 px-3 py-2 text-sm font-medium text-danger"
+                >
+                  {error}
+                </p>
+              )}
+              <Button type="submit" size="lg" loading={busy} className="w-full">
+                Sign in
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                disabled={busy}
+                onClick={() => {
+                  setError("");
+                  setNotice("");
+                  navigate("/register");
+                }}
+                className="w-full"
               >
-                {error}
-              </p>
-            )}
-            <Button type="submit" size="lg" loading={busy} className="w-full">
-              Sign in
-            </Button>
-            <div className="flex flex-wrap justify-center gap-x-4 gap-y-2 text-sm font-semibold">
-              <Link to="/contact" className="text-mute hover:text-brand">
-                Contact support
-              </Link>
+                Register now
+              </Button>
+              <div className="flex flex-wrap justify-center gap-x-4 gap-y-2 text-sm font-semibold">
+                <Link to="/contact" className="text-mute hover:text-brand">
+                  Contact support
+                </Link>
+              </div>
             </div>
-          </div>
-        </motion.form>
+          </motion.form>
+        )}
+
         <p className="text-xs text-mute">
           © {new Date().getFullYear()} Dhara Dairy
         </p>

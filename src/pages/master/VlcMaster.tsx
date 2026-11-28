@@ -2,7 +2,10 @@ import type * as React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Building2,
+  CheckCircle2,
   Download,
+  Hash,
+  Layers,
   Eye,
   EyeOff,
   Pencil,
@@ -13,16 +16,18 @@ import {
 import { Card, CardHeader } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
 import { Badge } from "../../components/ui/Badge";
+import { StatCard } from "../../components/ui/StatCard";
 import { Field, Input, Select } from "../../components/ui/Fields";
 import { DataTable, type Column } from "../../components/ui/DataTable";
 import { ErrorBlock } from "../../components/Widget";
 import { MilkLoader } from "../../components/MilkLoader";
 import { CardTitle, ReportPage, Reveal } from "../../components/ReportKit";
 import { useToast } from "../../context/ToastContext";
-import { getSession } from "../../services/session";
+import { getSession, patchSessionVlcc } from "../../services/session";
+import { refreshSessionCenters } from "../../services/bootstrap";
+import { SHOW_CUSTOMER_ID } from "../../services/config";
 import { ApiError } from "../../services/http/errors";
 import { GLOBALS } from "../../lib/global";
-import { cn } from "../../lib/cn";
 import {
   assertConfigured,
   createVillage,
@@ -30,7 +35,10 @@ import {
   getMaxVlcc,
   getMccRoute,
   getVillageById,
+  findFreeVillageId,
   getVillageDetails,
+  nextIdFromRows,
+  putVillageStations,
   updateVillage,
   VLC_TYPES,
   type VlcInput,
@@ -54,15 +62,11 @@ const Err: React.FC<{ text?: string }> = ({ text }) =>
 const invalid = (e?: string) =>
   e ? "border-danger focus:border-danger focus:ring-danger/20" : "";
 
-const Stat: React.FC<{ label: string; value?: string }> = ({
-  label,
-  value,
-}) => (
-  <div className="min-w-[5.5rem]">
-    <div className="text-sm font-semibold">{label}</div>
-    <div className="mt-2 h-10 text-2xl font-extrabold text-ok">
-      {value || ""}
-    </div>
+const Section: React.FC<{ title: string; hint?: string }> = ({ title, hint }) => (
+  <div className="flex items-center gap-3">
+    <p className="shrink-0 text-xs font-bold uppercase tracking-wider text-brand">{title}</p>
+    <span className="h-px flex-1 bg-gradient-to-r from-line to-transparent" aria-hidden />
+    {hint && <p className="hidden text-xs text-mute sm:block">{hint}</p>}
   </div>
 );
 
@@ -77,6 +81,9 @@ const PassInput: React.FC<{
     <div className="relative">
       <Input
         type={show ? "text" : "password"}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
         inputMode="numeric"
         aria-label={label}
         autoComplete="new-password"
@@ -113,17 +120,24 @@ const VlcMaster: React.FC = () => {
   const [routes, setRoutes] = useState<VlcRoute[]>([]);
   const [routeId, setRouteId] = useState("");
   const [slots, setSlots] = useState<VlcSlots | null>(null);
-  const [rows, setRows] = useState<VlcRecord[]>([]);
+  const [slotsLoading, setSlotsLoading] = useState(true);
+
+  const [baseRows, setRows] = useState<VlcRecord[]>([]);
+  const [extra, setExtra] = useState<VlcRecord[]>([]);
+  const rows = useMemo(
+    () => [...baseRows, ...extra],
+    [baseRows, extra],
+  );
   const [listLoading, setListLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  const [seqError, setSeqError] = useState("");
 
   const [form, setForm] = useState<VlcInput>(emptyVlc());
   const [editing, setEditing] = useState<VlcRecord | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
-  const [size, setSize] = useState(100);
   const formRef = useRef<HTMLDivElement>(null);
 
   const set = <K extends keyof VlcInput>(k: K, v: VlcInput[K]) =>
@@ -132,22 +146,30 @@ const VlcMaster: React.FC = () => {
   useEffect(() => {
     let alive = true;
     setError(null);
+    setSeqError("");
+    setSlotsLoading(true);
     (async () => {
       try {
         assertConfigured(mccid, plantid);
         const [r, s] = await Promise.all([
           getMccRoute(mccid, plantid),
-          getMaxVlcc(mccid, plantid).catch(() => null),
+          getMaxVlcc(mccid, plantid).catch((e) => {
+            if (alive) setSeqError(e instanceof ApiError ? e.message : "");
+            return null;
+          }),
         ]);
         if (!alive) return;
         setRoutes(r);
         setSlots(s);
+        setSlotsLoading(false);
         setRouteId((cur) =>
           r.some((x) => x.routeId === cur) ? cur : (r[0]?.routeId ?? ""),
         );
       } catch (e) {
-        if (alive)
+        if (alive) {
+          setSlotsLoading(false);
           setError(msg(e, "The MCC / route list could not be loaded."));
+        }
       }
     })();
     return () => {
@@ -176,18 +198,75 @@ const VlcMaster: React.FC = () => {
     };
   }, [mccid, routeId, tick]);
 
-  const idFromServer = !!slots?.nextVillageId;
+  const stat = useMemo(() => {
+    const n = (v?: string) => (v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
+    const used = n(slots?.used) ?? (slots ? null : rows.length);
+    const allocated = n(slots?.allocated);
+    const available =
+      n(slots?.available) ??
+      (allocated !== null && used !== null ? Math.max(allocated - used, 0) : null);
+    return { allocated: allocated ?? 0, used: used ?? 0, available: available ?? 0 };
+  }, [slots, rows.length]);
+
+  const nextId = useMemo(
+    () => slots?.nextVillageId || nextIdFromRows(rows),
+    [slots?.nextVillageId, rows],
+  );
+
+  useEffect(() => {
+    const start = Number(slots?.startId);
+    const next = Number(nextId);
+    if (
+      listLoading ||
+      !routeId ||
+      !Number.isFinite(start) ||
+      !Number.isFinite(next) ||
+      next <= start ||
+      next - start > 300
+    ) {
+      setExtra([]);
+      return;
+    }
+    const have = new Set(baseRows.map((r) => r.villageId));
+    const missing: string[] = [];
+    for (let id = start; id < next; id++)
+      if (!have.has(String(id))) missing.push(String(id));
+    if (!missing.length) {
+      setExtra([]);
+      return;
+    }
+    let alive = true;
+    Promise.all(missing.map((id) => getVillageById(id).catch(() => null))).then(
+      (found) => {
+        if (!alive) return;
+        setExtra(
+          found.filter(
+            (r): r is VlcRecord =>
+              !!r && !!r.villageId && (!r.routeId || r.routeId === routeId),
+          ),
+        );
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [baseRows, slots?.startId, nextId, routeId, listLoading]);
+
   useEffect(() => {
     if (editing) return;
-    setForm((f) => ({ ...f, villageId: slots?.nextVillageId ?? f.villageId }));
-  }, [slots?.nextVillageId, editing]);
+    setForm((f) => (f.villageId ? f : { ...f, villageId: nextId }));
+  }, [nextId, editing]);
 
   const errors = useMemo(() => {
     const e: Partial<Record<keyof VlcInput, string>> = {};
-    if (!form.villageId.trim()) e.villageId = "VLC id is required";
+    const typed = form.villageId.trim();
+    if (!typed) e.villageId = "VLC id is required";
     else if (
-      !editing &&
-      rows.some((r) => r.villageId === form.villageId.trim())
+      rows.some(
+        (r) =>
+          r.villageId !== editing?.villageId &&
+          (r.villageId === typed || r.displayId === typed),
+      )
     )
       e.villageId = "This VLC id already exists";
     if (!form.villageName.trim()) e.villageName = "VLC name is required";
@@ -204,17 +283,70 @@ const VlcMaster: React.FC = () => {
   const resetForm = useCallback(() => {
     setEditing(null);
     setSubmitted(false);
-    setForm(emptyVlc(slots?.nextVillageId ?? ""));
-  }, [slots?.nextVillageId]);
+    setForm(emptyVlc(nextId));
+  }, [nextId]);
 
   const refresh = () => setTick((t) => t + 1);
+
+  const syncStations = async (saved: VlcInput, wasEdit: boolean) => {
+    const id = saved.villageId.trim();
+    const customId = saved.customerId.trim() || id;
+    const prev = getSession();
+    const known = prev?.stationByVlcc?.[id] ?? "";
+    const changed = !wasEdit || customId !== (known || id);
+
+    patchSessionVlcc({
+      villageId: id,
+      name: saved.villageName.trim(),
+      customId: customId !== id || known ? customId : undefined,
+    });
+
+    if (SHOW_CUSTOMER_ID && changed) {
+      const ses = getSession();
+      const ids = ses?.vlccIds ?? [id];
+      const customs = ids.map((v) => ses?.stationByVlcc?.[v] || v);
+      const loginId = GLOBALS.userid || ses?.mccLoginId || GLOBALS.id || "";
+      await putVillageStations(ids, customs, String(loginId));
+    }
+    void refreshSessionCenters();
+  };
 
   const submit = async () => {
     setSubmitted(true);
     const first = Object.values(errors)[0];
     if (first) return toast(first, "warn");
     if (!routeId) return toast("Select the MCC / BMC first", "warn");
+    if (!editing && /sequence/i.test(seqError))
+      return toast(
+        "No station id sequence is set up for this MCC/BMC. Ask the admin to allocate station ids first.",
+        "warn",
+      );
+    if (
+      !editing &&
+      slots?.available !== undefined &&
+      slots.available !== "" &&
+      Number(slots.available) <= 0 &&
+      !nextId
+    )
+      return toast("No station id is available for this MCC/BMC.", "warn");
+    if (!editing && !nextId && !/^\d{5,}$/.test(form.villageId.trim()))
+      return toast(
+        "Station id could not be fetched. Enter the full VLC id (e.g. 5010102).",
+        "warn",
+      );
     if (saving) return;
+    if (
+      !editing &&
+      rows.some(
+        (r) =>
+          r.villageName.trim().toLowerCase() ===
+          form.villageName.trim().toLowerCase(),
+      )
+    )
+      return toast(
+        `A VLC named "${form.villageName.trim()}" already exists in this list. Use a different name.`,
+        "warn",
+      );
     setSaving(true);
     try {
       const ctx = {
@@ -223,13 +355,36 @@ const VlcMaster: React.FC = () => {
         userId,
         rateId: editing?.rateId,
       };
-      if (editing) await updateVillage(form, ctx);
-      else await createVillage(form, ctx);
-      toast(editing ? "VLC updated successfully!" : "VLC saved successfully!");
-      setEditing(null);
-      setSubmitted(false);
-      setForm(emptyVlc());
+      const typed = form.villageId.trim();
 
+      let stationId = editing ? editing.villageId : nextId || typed;
+      if (!editing && /^\d{5,}$/.test(stationId)) {
+        const free = await findFreeVillageId(stationId, slots?.endId ?? "");
+        if (!free) {
+          toast("No free station id found in the allocated range.", "warn");
+          return;
+        }
+        stationId = free;
+      }
+      const saved: VlcInput = {
+        ...form,
+        villageId: stationId,
+        customerId: typed !== stationId ? typed : "",
+      };
+      if (editing) await updateVillage(saved, ctx);
+      else await createVillage(saved, ctx);
+      toast(editing ? "VLC updated successfully!" : "VLC saved successfully!");
+      try {
+        await syncStations(saved, !!editing);
+      } catch (e) {
+        toast(
+          msg(e, "The VLC is saved, but the customer id could not be linked."),
+          "warn",
+        );
+      }
+      setEditing(null);
+        setSubmitted(false);
+      setForm(emptyVlc());
       refresh();
     } catch (e) {
       toast(msg(e, "The VLC could not be saved"), "warn");
@@ -255,9 +410,10 @@ const VlcMaster: React.FC = () => {
     setEditing(r);
     setSubmitted(false);
     setForm({
-      villageId: rec.villageId,
+      villageId: rec.customId || rec.villageId,
+      beneficiary: rec.beneficiary ?? "",
+      customerId: "",
       villageName: rec.villageName,
-      customerId: (rec as { customerId?: string }).customerId ?? "",
       type: rec.type || VLC_TYPES[0],
       active: rec.active,
       agentName: rec.agentName,
@@ -329,13 +485,27 @@ const VlcMaster: React.FC = () => {
   ];
 
   return (
-    <ReportPage title="VLC Master">
+    <ReportPage title="VLC Master" subtitle="Create and edit collection centres (VLCs), their contact, device serial and login password.">
       {error ? (
         <Card>
           <ErrorBlock message={error} onRetry={refresh} />
         </Card>
       ) : (
         <>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
+            <StatCard compact tone="text-brand" label="Allocated Station Id" icon={<Hash />} value={stat.allocated} loading={slotsLoading} hint="Station ids given to this MCC/BMC" />
+            <StatCard compact tone="text-warn" label="Used Station Id" icon={<Layers />} value={stat.used} loading={slotsLoading} hint="Already linked to a VLC" />
+            <StatCard compact tone="text-ok" label="Available Station Id" icon={<CheckCircle2 />} value={stat.available} loading={slotsLoading} hint="Free to give to a new VLC" />
+            <StatCard compact tone="text-brand" label="VLCs Listed" icon={<Building2 />} value={rows.length} loading={listLoading} hint="Centres under this MCC/BMC" />
+          </div>
+
+          {!editing && /sequence/i.test(seqError) && (
+            <div className="rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm font-semibold text-warn">
+              {seqError} Ask the admin to allocate station ids to this MCC/BMC
+              before adding a new VLC.
+            </div>
+          )}
+
           <Reveal delay={0.05}>
             <div ref={formRef} className="scroll-mt-4">
               <Card>
@@ -343,7 +513,7 @@ const VlcMaster: React.FC = () => {
                   title={
                     <CardTitle icon={Building2}>
                       {editing
-                        ? `Edit VLC ${editing.villageId}`
+                        ? `Edit VLC ${editing.displayId || editing.villageId}`
                         : "VLC (Village Level Center)"}
                     </CardTitle>
                   }
@@ -381,29 +551,17 @@ const VlcMaster: React.FC = () => {
                         ))}
                       </Select>
                     </Field>
-                    <Stat
-                      label="Allocated Station Id"
-                      value={slots?.allocated}
-                    />
-                    <Stat label="Used Station Id" value={slots?.used} />
-                    <Stat
-                      label="Available Station Id"
-                      value={slots?.available}
-                    />
                   </div>
 
+                  <Section title="Centre details" hint="Id, name and type of the VLC" />
                   <div className="grid items-end gap-4 md:grid-cols-[10rem_minmax(0,1fr)_minmax(0,16rem)_auto]">
                     <Field label="VLC ID">
                       <Input
                         inputMode="numeric"
-                        readOnly={!!editing || idFromServer}
                         value={form.villageId}
-                        className={cn(
-                          (!!editing || idFromServer) && "bg-brand/5",
-                          invalid(shown("villageId")),
-                        )}
+                        className={invalid(shown("villageId"))}
                         onChange={(e) =>
-                          set("villageId", digits(e.target.value, 9))
+                          set("villageId", digits(e.target.value, 12))
                         }
                       />
                       <Err text={shown("villageId")} />
@@ -443,6 +601,7 @@ const VlcMaster: React.FC = () => {
                     </label>
                   </div>
 
+                  <Section title="Contact" />
                   <div className="grid gap-4 md:grid-cols-2">
                     <Field label="Contact Person">
                       <Input
@@ -464,6 +623,7 @@ const VlcMaster: React.FC = () => {
                     </Field>
                   </div>
 
+                  <Section title="Device & password" hint="PCB serial and login password for the machine" />
                   <div className="grid items-end gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
                     <Field label="PCB SerialNo">
                       <Input
@@ -524,7 +684,8 @@ const VlcMaster: React.FC = () => {
 
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Button
-                      className="w-full"
+                      size="lg"
+                      className="h-11 w-full bg-gradient-to-r from-brand to-glow"
                       icon={<Save size={15} />}
                       loading={saving}
                       disabled={!routeId}
@@ -533,7 +694,8 @@ const VlcMaster: React.FC = () => {
                       {editing ? "Update" : "Submit"}
                     </Button>
                     <Button
-                      className="w-full"
+                      size="lg"
+                      className="h-11 w-full"
                       variant="outline"
                       icon={<RotateCcw size={15} />}
                       onClick={resetForm}
@@ -548,47 +710,25 @@ const VlcMaster: React.FC = () => {
 
           <Reveal delay={0.1}>
             <Card>
-              <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6">
-                <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-                  <span>
-                    <b>Record Count:</b>{" "}
-                    {rows.length
-                      ? `1 - ${Math.min(size, rows.length)} of ${rows.length}`
-                      : "0"}
-                  </span>
-                  <label className="flex items-center gap-2">
-                    <b>Result per page:</b>
-                    <Select
-                      value={String(size)}
-                      className="w-24"
-                      onChange={(e) => setSize(Number(e.target.value))}
-                    >
-                      {[10, 25, 50, 100].map((n) => (
-                        <option key={n} value={n}>
-                          {n}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                </div>
-                <Button
-                  icon={<Download size={15} />}
-                  onClick={() => void exportList()}
-                >
-                  Excel Export
-                </Button>
-              </div>
+              <CardHeader
+                title={<CardTitle icon={Building2}>VLC list</CardTitle>}
+                subtitle={rows.length ? `${rows.length} centres under this MCC/BMC` : undefined}
+                action={
+                  <Button size="sm" icon={<Download size={15} />} onClick={() => void exportList()}>
+                    Excel Export
+                  </Button>
+                }
+              />
               {listLoading ? (
                 <div className="px-5 pb-8 sm:px-6">
                   <MilkLoader variant="image" label="Loading VLC list…" />
                 </div>
               ) : (
                 <DataTable
-                  key={`${routeId}-${size}`}
+                  key={routeId}
                   columns={cols}
                   rows={rows}
                   rowKey={(r) => r.key}
-                  pageSize={size}
                   pageSizes={[10, 25, 50, 100]}
                 />
               )}

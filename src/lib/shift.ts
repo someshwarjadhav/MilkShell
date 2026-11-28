@@ -13,7 +13,7 @@ export function currentShift(now: Date = new Date()): ShiftName {
   return h >= MORNING_STARTS_AT && h < EVENING_STARTS_AT ? 'Morning' : 'Evening';
 }
 
-/** Text shown for a shift's time window (badge tooltip). */
+/** Text shown for a shift's time window (badge tooltip, dashboard card). */
 export const SHIFT_WINDOW: Record<ShiftName, string> = {
   Morning: '2:00 AM – 4:00 PM',
   Evening: '4:00 PM – 2:00 AM',

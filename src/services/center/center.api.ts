@@ -1,47 +1,113 @@
-import { gatewayPostJson } from '../http/client';
-import { dpuGet } from '../http/dpu';
-import { pick, rowsFrom } from '../utils/loose';
-import type { Center } from '../mappers/center.mapper.ts';
+import { dpuGet } from "../http/dpu";
+import { DPU } from "../http/dpuEndpoints";
+import { pick, pickLike, rowsFrom } from "../utils/loose";
+import type { Center } from "../mappers/center.mapper";
 
+const ID_KEYS = [
+  "vlccid",
+  "vlcid",
+  "vlccode",
+  "centerid",
+  "centreid",
+  "villageid",
+  "dcsid",
+  "dcscode",
+  "id",
+  "code",
+];
+const NAME_KEYS = [
+  "villagename",
+  "vlccname",
+  "vlcname",
+  "centername",
+  "centrename",
+  "dcsname",
+  "name",
+  "village",
+];
 
-export const getCenter = (id: string): Promise<unknown> => gatewayPostJson('/home/farmercollectiondpu', { id }, 0);
+export const cleanCentreName = (n: string): string =>
+  n
+    .replace(/\s*\|\s*[\w-]*\s*$/, "")
+    .replace(/\s+/g, " ")
+    .trim();
 
-const ID_KEYS = ['vlccid', 'vlcid', 'vlccode', 'centerid', 'centreid', 'villageid', 'dcsid', 'dcscode', 'id', 'code'];
-const NAME_KEYS = ['villagename', 'vlccname', 'vlcname', 'centername', 'centrename', 'dcsname', 'name', 'village'];
+const ROUTE_ID_KEYS = [
+  "routeid",
+  "routecode",
+  "routeno",
+  "route",
+  "routesupervisorid",
+  "mccid",
+  "plantid",
+];
+const ROUTE_NAME_KEYS = [
+  "routename",
+  "routetitle",
+  "routedesc",
+  "mccname",
+  "plantname",
+];
+const NAME_NOT = [
+  "route",
+  "mcc",
+  "plant",
+  "agent",
+  "farmer",
+  "user",
+  "union",
+  "society",
+  "bank",
+  "branch",
+  "dairy",
+  "file",
+  "login",
+  "contact",
+];
+const STATION_KEYS = [
+  "customstationid",
+  "stationid",
+  "stationcode",
+  "stationno",
+  "station",
+];
 
-
-export const cleanCentreName = (n: string): string => n.replace(/\s*\|\s*[\w-]*\s*$/, '').replace(/\s+/g, ' ').trim();
-
-const ROUTE_ID_KEYS = ['routeid', 'routecode', 'routeno', 'route', 'routesupervisorid', 'mccid', 'plantid'];
-const ROUTE_NAME_KEYS = ['routename', 'routetitle', 'routedesc', 'mccname', 'plantname'];
-const STATION_KEYS = ['customstationid', 'stationid', 'stationcode', 'stationno', 'station'];
+/** "KANAKUTHUR   |   SMS25" -> "SMS25" (the custom station id is the text after the last "|" of Customvillagename) */
+const customFromName = (n: string): string => {
+  const i = n.lastIndexOf("|");
+  return i < 0 ? "" : n.slice(i + 1).trim();
+};
 
 export function parseCenters(json: unknown): Center[] {
   const out: Center[] = [];
   for (const row of rowsFrom(json)) {
     const id = pick(row, ID_KEYS);
     if (!id || out.some((c) => c.id === id)) continue;
-    const name = cleanCentreName(pick(row, NAME_KEYS));
+
+    const name = cleanCentreName(
+      pick(row, NAME_KEYS) || pickLike(row, ["name"], NAME_NOT),
+    );
     out.push({
       id,
       name,
       label: name || id,
       routeId: pick(row, ROUTE_ID_KEYS) || undefined,
       routeName: pick(row, ROUTE_NAME_KEYS) || undefined,
-      stationId: pick(row, STATION_KEYS) || undefined,
+      stationId:
+        pick(row, STATION_KEYS) ||
+        customFromName(pick(row, ["customvillagename"])) ||
+        undefined,
       raw: row,
     });
-  }
-  if (out.length) {
-    const routes = new Set(out.map((c) => c.routeId || c.routeName || '(no route in reply)'));
-    console.info(`[centres] ${out.length} centres, ${routes.size} route(s):`, [...routes], 'first row keys:', Object.keys(out[0]!.raw ?? {}));
   }
   return out;
 }
 
-/**
- * Centre list for the report dropdowns: DPU `GET /api/Login/FarmerCollectionDpu?id=<station id>`
- * (replaces the old STIPL `/home/farmercollectiondpu` call used only by the report pages).
- */
-export const getDpuCenter = (id: string, param: 'id' | 'stationid' | 'userid' | 'mccid' = 'id'): Promise<unknown> =>
-  dpuGet(`/Login/FarmerCollectionDpu?${param}=${encodeURIComponent(id)}`, 0);
+export const getDpuCenter = (
+  id: string,
+  param: "id" | "stationid" | "userid" | "mccid" = "id",
+): Promise<unknown> =>
+  dpuGet(`${DPU.farmerCollectionDpu}?${param}=${encodeURIComponent(id)}`, 0);
+
+/** Centres of one station id (used when the person signs in). */
+export const getCenter = (id: string): Promise<unknown> => getDpuCenter(id);

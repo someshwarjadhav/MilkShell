@@ -4,8 +4,12 @@ import { Check, Eye, ListChecks, Pencil, Trash2, X } from "lucide-react";
 import { Card, CardHeader } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
 import { Field, Input, Select } from "../../components/ui/Fields";
+import { PastDateInput } from "../../components/ui/PastDateInput";
 import { Modal } from "../../components/ui/Modal";
-import { DataTable, type Column } from "../../components/ui/DataTable";
+import {
+  DataTable,
+  type Column,
+} from "../../components/ui/DataTable";
 import { MilkLoader } from "../../components/MilkLoader";
 import {
   CardTitle,
@@ -14,9 +18,12 @@ import {
   Reveal,
 } from "../../components/ReportKit";
 import { ErrorBlock } from "../../components/Widget";
-import { exportExcel, type ExportCol } from "../../lib/export";
+import {
+  exportExcel,
+  type ExportCol,
+} from "../../lib/portalExport";
 import { useToast } from "../../context/ToastContext";
-import { farmerCode, todayISO } from "../../lib/format";
+import { todayISO } from "../../lib/format";
 import { DEFAULT_PAGE_SIZE, GLOBALSSHIFT } from "../../lib/global";
 import { useCenters } from "../../hooks/useSessionData";
 import { getSession } from "../../services/session";
@@ -30,6 +37,7 @@ import {
 } from "../../services/transaction/manageCollection.api";
 import { ApiError } from "../../services/http/errors";
 import { norm } from "../../services/utils/loose";
+import { validateDateRange } from "../../lib/dateRange";
 
 const ALL = "ALL";
 const SHIFTS = GLOBALSSHIFT.shiftOptions.filter(
@@ -110,7 +118,7 @@ const TEXT_COLS: Array<{
 }> = [
   { key: "date", header: "Date", get: (r) => val(r, "trdate", "date") },
   { key: "shift", header: "Shift", get: (r) => val(r, "shift") },
-  { key: "fid", header: "Farmer Id", get: (r) => farmerCode(val(r, "farmerid")) },
+  { key: "fid", header: "Farmer Id", get: (r) => val(r, "farmerid") },
   { key: "fname", header: "Name", get: (r) => val(r, "farmername", "name") },
   { key: "liter", header: "Liter", align: "right", get: (r) => val(r, "qty") },
   { key: "kg", header: "Kg", align: "right", get: (r) => val(r, "kg") },
@@ -118,6 +126,7 @@ const TEXT_COLS: Array<{
   { key: "snf", header: "Snf", align: "right", get: (r) => val(r, "snf") },
   { key: "clr", header: "Clr", align: "right", get: (r) => val(r, "clr") },
   { key: "milk", header: "Milk Type", get: (r) => val(r, "milktype") },
+  // custom station id (0001, same number as in the VLC dropdown), not the long session id
   { key: "station", header: "Station Id", get: (r) => vlccCode(val(r, "vlccid")) },
   {
     key: "rate",
@@ -145,7 +154,8 @@ const CellInput: React.FC<{
   value: string;
   onChange: (v: string) => void;
   label: string;
-}> = ({ value, onChange, label }) => (
+  autoFocus?: boolean;
+}> = ({ value, onChange, label, autoFocus }) => (
   <Input
     type="number"
     inputMode="decimal"
@@ -154,7 +164,9 @@ const CellInput: React.FC<{
     aria-label={label}
     value={value}
     onChange={(e) => onChange(e.target.value)}
-    className="h-8 w-20 px-2 text-right"
+    autoFocus={autoFocus}
+    onFocus={(e) => e.currentTarget.select()}
+    className="h-9 w-24 min-w-[6rem] px-2.5 text-right text-sm [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
   />
 );
 
@@ -192,7 +204,9 @@ const ManageCollection: React.FC = () => {
   const range = from && to && from <= to;
 
   const show = async () => {
-    if (!range || loading) return;
+    if (loading) return;
+    const rangeError = validateDateRange(from, to);
+    if (rangeError) return toast(rangeError, "warn");
     const f = { vlc, milk, shift, from, to };
 
     const targets = vlc === ALL ? ids : [vlc];
@@ -395,6 +409,7 @@ const ManageCollection: React.FC = () => {
               return (
                 <CellInput
                   label="Liter"
+                  autoFocus
                   value={draft.qty}
                   onChange={(v) => changeDraft({ qty: v })}
                 />
@@ -423,7 +438,7 @@ const ManageCollection: React.FC = () => {
                   aria-label="Milk type"
                   value={draft.milk}
                   onChange={(e) => changeDraft({ milk: e.target.value })}
-                  className="h-8 w-28 text-xs"
+                  className="h-9 w-32 min-w-[8rem] text-sm"
                 >
                   {MILKS.map((m) => (
                     <option key={m.Id} value={m.Id}>
@@ -487,6 +502,7 @@ const ManageCollection: React.FC = () => {
         <Button
           size="sm"
           variant="danger"
+          className="!bg-danger/10 !text-danger !shadow-none hover:!bg-danger/20"
           aria-label="Delete entry"
           icon={<Trash2 size={14} />}
           disabled={!!editId || busyId === idOf(r)}
@@ -543,7 +559,7 @@ const ManageCollection: React.FC = () => {
               </Select>
             </Field>
             <Field label="From Date">
-              <Input
+              <PastDateInput
                 type="date"
                 value={from}
                 max={todayISO()}
@@ -558,7 +574,7 @@ const ManageCollection: React.FC = () => {
                   : undefined
               }
             >
-              <Input
+              <PastDateInput
                 type="date"
                 value={to}
                 max={todayISO()}
@@ -581,59 +597,65 @@ const ManageCollection: React.FC = () => {
         </Card>
       </Reveal>
 
-      {applied && (
-        <Reveal delay={0.1}>
-          <Card>
-            <ReportBar
-              count={visible.length}
-              hideCount={loading || !!error}
-              disabled={loading || !!error || visible.length === 0}
-              kinds={["xls"]}
-              onExport={() =>
-                exportExcel(
-                  `manage-collection-${applied.vlc}-${applied.from}-${applied.to}-${applied.shift}-${applied.milk}`,
-                  exportCols,
-                  visible,
-                )
+      <Reveal delay={0.1}>
+        <Card>
+          <ReportBar
+            count={visible.length}
+            hideCount={loading || !!error}
+            disabled={loading || !!error || visible.length === 0}
+            kinds={["xls"]}
+            onExport={() =>
+              applied &&
+              exportExcel(
+                `manage-collection-${applied.vlc}-${applied.from}-${applied.to}-${applied.shift}-${applied.milk}`,
+                exportCols,
+                visible,
+              )
+            }
+            left={
+              <div className="w-56 max-w-full">
+                <Input
+                  placeholder="Search any column"
+                  value={needle}
+                  onChange={(e) => setNeedle(e.target.value)}
+                />
+              </div>
+            }
+          />
+          {note && !loading && (
+            <p className="border-b border-line px-4 py-2 text-xs text-mute sm:px-6">
+              {note}
+            </p>
+          )}
+          {loading ? (
+            <MilkLoader label="Loading entries…" />
+          ) : error ? (
+            <ErrorBlock message={error} onRetry={() => void show()} />
+          ) : (
+            <DataTable
+              columns={columns}
+              rows={visible}
+              rowKey={(r) => idOf(r) || JSON.stringify(r)}
+              minWidth={1180}
+              rowClassName={(r) =>
+                editId && editId === idOf(r) ? "bg-brand/[0.07]" : undefined
               }
-              left={
-                <div className="w-56 max-w-full">
-                  <Input
-                    placeholder="Search any column"
-                    value={needle}
-                    onChange={(e) => setNeedle(e.target.value)}
-                  />
-                </div>
+              pageSize={DEFAULT_PAGE_SIZE}
+              pageSizes={[10, 25, 50, 100, 250]}
+              sizeLabel="Result per page"
+              empty={
+                <p className="px-6 py-10 text-center text-sm text-mute">
+                  {!applied
+                    ? "No data. Click Show to load entries."
+                    : rows.length === 0
+                      ? "No entry for these filters."
+                      : "Nothing matches your search."}
+                </p>
               }
             />
-            {note && !loading && (
-              <p className="border-b border-line px-4 py-2 text-xs text-mute sm:px-6">
-                {note}
-              </p>
-            )}
-            {loading ? (
-              <MilkLoader label="Loading entries…" />
-            ) : error ? (
-              <ErrorBlock message={error} onRetry={() => void show()} />
-            ) : visible.length === 0 ? (
-              <p className="px-6 py-10 text-center text-sm text-mute">
-                {rows.length === 0
-                  ? "No entry for these filters."
-                  : "Nothing matches your search."}
-              </p>
-            ) : (
-              <DataTable
-                columns={columns}
-                rows={visible}
-                rowKey={(r) => idOf(r) || JSON.stringify(r)}
-                pageSize={DEFAULT_PAGE_SIZE}
-                pageSizes={[10, 25, 50, 100, 250]}
-                sizeLabel="Result per page"
-              />
-            )}
-          </Card>
-        </Reveal>
-      )}
+          )}
+        </Card>
+      </Reveal>
 
       <Modal
         open={!!toDelete}
@@ -669,7 +691,7 @@ const ManageCollection: React.FC = () => {
             </dd>
             <dt className="text-mute">Farmer Id</dt>
             <dd className="font-semibold">
-              {farmerCode(val(toDelete, "farmerid")) || "—"}
+              {val(toDelete, "farmerid") || "—"}
             </dd>
             <dt className="text-mute">Liter</dt>
             <dd className="font-semibold">{val(toDelete, "qty") || "—"}</dd>

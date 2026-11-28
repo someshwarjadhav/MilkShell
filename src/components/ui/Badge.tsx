@@ -2,7 +2,7 @@ import type * as React from 'react';
 import type { ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 
-type Tone = 'neutral' | 'ok' | 'warn' | 'danger' | 'brand';
+export type Tone = 'neutral' | 'ok' | 'warn' | 'danger' | 'brand';
 const T: Record<Tone, string> = {
   neutral: 'bg-soft text-mute',
   ok: 'bg-ok/15 text-ok',

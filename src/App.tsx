@@ -1,79 +1,138 @@
-import type * as React from "react";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
-import AppLayout from "./layout/AppLayout";
-import { PageLoader } from "./components/PageLoader";
-import { useAuth } from "./context/AuthContext";
-import { useLoginData } from "./hooks/useSessionData";
-import { useNav, isRouteAllowed } from "./layout/nav";
-import {
-  applySession,
-  isSessionDataLoaded,
-  loadSessionData,
-  refreshMenu,
-} from "./services/bootstrap";
+import type * as React from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import { useAuth } from './context/AuthContext';
+import { useLoginData } from './hooks/useSessionData';
+import { isRouteAllowed, useNav } from './layout/nav';
+import { applySession, ensureMenu, isSessionDataLoaded, loadSessionData } from './services/bootstrap';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
+import { PageLoader } from './components/ui/PageLoader';
+import { landingRouteFor } from './config/landingRoutes';
 
-const Login = lazy(() => import("./pages/Login"));
-const Contact = lazy(() => import("./pages/Contact"));
-const Dashboard = lazy(() => import("./pages/Dashboard"));
-const LiveCollection = lazy(() => import("./pages/LiveCollection"));
-const Collections = lazy(() => import("./pages/reports/Collections"));
-const Farmers = lazy(() => import("./pages/Farmers"));
-const FarmerMaster = lazy(() => import("./pages/master/FarmerMaster"));
-const VlcMaster = lazy(() => import("./pages/master/VlcMaster"));
-const RateMaster = lazy(() => import("./pages/master/RateMaster"));
-const RateStatus = lazy(() => import("./pages/master/RateStatus"));
-const Centers = lazy(() => import("./pages/Centers"));
-const RateChart = lazy(() => import("./pages/RateChart"));
-const Billing = lazy(() => import("./pages/Billing"));
-const FarmerBill = lazy(() => import("./pages/billing/FarmerBill"));
-const Quality = lazy(() => import("./pages/Quality"));
-const Pipeline = lazy(() => import("./pages/Pipeline"));
-const Settings = lazy(() => import("./pages/Settings"));
-const UnionwiseCollection = lazy(
-  () => import("./pages/reports/UnionwiseCollection"),
-);
-const VlcStatus = lazy(() => import("./pages/reports/VlcStatus"));
-const VarianceReport = lazy(() => import("./pages/reports/VarianceReport"));
-const CdaReport = lazy(() => import("./pages/reports/CdaReport"));
-const CleaningReport = lazy(() => import("./pages/reports/CleaningReport"));
-const EkoCalibration = lazy(() => import("./pages/reports/EkoCalibration"));
-const VlcMilkEntry = lazy(() => import("./pages/transactions/VlcMilkEntry"));
-const FarmerMilkEntry = lazy(
-  () => import("./pages/transactions/FarmerMilkEntry"),
-);
-const StandardDeduction = lazy(() => import("./pages/billing/StandardDeduction"));
-const VlcStandardDeduction = lazy(() => import("./pages/billing/VlcStandardDeduction"));
-const CashPaymentSummary = lazy(() => import("./pages/billing/CashPaymentSummary"));
-const BankPaymentSummary = lazy(() => import("./pages/billing/BankPaymentSummary"));
-const CattleFeedFarmerBill = lazy(() => import("./pages/billing/CattleFeedFarmerBill"));
+const Login = lazy(() => import('./pages/Login'));
+const AppShell = lazy(() => import('./layout/AppLayout'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Settings = lazy(() => import('./pages/Settings'));
+const FarmerCollection = lazy(() => import('./pages/reports/FarmerCollection'));
+const FarmerCollectionReport = lazy(() => import('./pages/reports/FarmerCollectionReport'));
+const FarmerwiseCollection = lazy(() => import('./pages/reports/FarmerwiseCollection'));
+const UnionwiseCollection = lazy(() => import('./pages/reports/UnionwiseCollection'));
+const VlccCollectionReport = lazy(() => import('./pages/reports/VlccCollectionReport'));
+const VlcStatus = lazy(() => import('./pages/reports/VlcStatus'));
+const VarianceReport = lazy(() => import('./pages/reports/VarianceReport'));
+const CdaReport = lazy(() => import('./pages/reports/CdaReport'));
+const FarmerMaster = lazy(() => import('./pages/master/FarmerMaster'));
+const Contact = lazy(() => import('./pages/Contact'));
+const StoragePlan = lazy(() => import('./pages/StoragePlan'));
+const NotFound = lazy(() => import('./pages/NotFound'));
+const LiveCollection = lazy(() => import('./pages/LiveCollection'));
+const Farmers = lazy(() => import('./pages/Farmers'));
+const Centers = lazy(() => import('./pages/Centers'));
+const RateChart = lazy(() => import('./pages/RateChart'));
+const Billing = lazy(() => import('./pages/Billing'));
+const FarmerBill = lazy(() => import('./pages/billing/FarmerBill'));
+const CashPaymentSummary = lazy(() => import('./pages/billing/CashPaymentSummary'));
+const BankPaymentSummary = lazy(() => import('./pages/billing/BankPaymentSummary'));
+const StandardDeduction = lazy(() => import('./pages/billing/StandardDeduction'));
+const VlcStandardDeduction = lazy(() => import('./pages/billing/VlcStandardDeduction'));
+const CattleFeedFarmerBill = lazy(() => import('./pages/billing/CattleFeedFarmerBill'));
+const VlcMilkBill = lazy(() => import('./pages/billing/VlcMilkBill'));
+const BillUnfreeze = lazy(() => import('./pages/administrator/BillUnfreeze'));
+const DpuSyncAsync = lazy(() => import('./pages/administrator/DpuSyncAsync'));
+const ReceiptVoucher = lazy(() => import('./pages/account/ReceiptVoucher'));
+const PaymentVoucher = lazy(() => import('./pages/account/PaymentVoucher'));
+const VlcMaster = lazy(() => import('./pages/master/VlcMaster'));
+const RateMaster = lazy(() => import('./pages/master/RateMaster'));
+const RateStatus = lazy(() => import('./pages/master/RateStatus'));
+const DeductionMaster = lazy(() => import('./pages/master/DeductionMaster'));
+const DeductionPriority = lazy(() => import('./pages/billing/DeductionPriority'));
+const VlcMilkEntry = lazy(() => import('./pages/transactions/VlcMilkEntry'));
+const FarmerMilkEntry = lazy(() => import('./pages/transactions/FarmerMilkEntry'));
 const ManageCollection = lazy(() => import('./pages/transactions/ManageCollection'));
-const MobileAppSettings = lazy(
-  () => import("./pages/settings/MobileAppSettings"),
-);
-const DpuSettings = lazy(() => import("./pages/settings/DpuSettings"));
-const EkoMilkSettings = lazy(() => import("./pages/settings/EkoMilkSettings"));
-const UserAccess = lazy(() => import("./pages/administrator/UserAccess"));
-const BillFreeze = lazy(() => import("./pages/administrator/BillFreeze"));
-const DpuSyncAsync = lazy(() => import("./pages/administrator/DpuSyncAsync"));
-const DeductionEntry = lazy(() => import("./pages/transactions/DeductionEntry"));
-const SaleEntry = lazy(() => import("./pages/transactions/SaleEntry"));
-const EkoCorrection = lazy(() => import("./pages/reports/EkoCorrection"));
-const PaymentVoucher = lazy(() => import("./pages/account/PaymentVoucher"));
-const ReceiptVoucher = lazy(() => import("./pages/account/ReceiptVoucher"));
-const VlcMilkBill = lazy(() => import("./pages/billing/VlcMilkBill"));
-const Profile = lazy(() => import("./pages/Profile"));
-const FormPlaceholder = lazy(() => import("./pages/FormPlaceholder"));
-const NotFound = lazy(() => import("./pages/NotFound"));
+const SaleEntry = lazy(() => import('./pages/transactions/SaleEntry'));
+const DeductionEntry = lazy(() => import('./pages/transactions/DeductionEntry'));
+const CleaningReport = lazy(() => import('./pages/reports/CleaningReport'));
+const EkoCalibration = lazy(() => import('./pages/reports/EkoCalibration'));
+const EkoCorrection = lazy(() => import('./pages/reports/EkoCorrection'));
+const Quality = lazy(() => import('./pages/Quality'));
+const Pipeline = lazy(() => import('./pages/Pipeline'));
+const MobileAppSettings = lazy(() => import('./pages/settings/MobileAppSettings'));
+const DpuSettings = lazy(() => import('./pages/settings/DpuSettings'));
+const EkoMilkSettings = lazy(() => import('./pages/settings/EkoMilkSettings'));
+const UserAccess = lazy(() => import('./pages/administrator/UserAccess'));
+const EncryptionDecryption = lazy(() => import('./pages/administrator/EncryptionDecryption'));
+const PortalForm = lazy(() => import('./pages/FormPlaceholder'));
+
+
+const PAGES: Record<string, React.LazyExoticComponent<React.ComponentType>> = {
+  '/': Dashboard,
+  '/settings': Settings,
+  '/portal/profile': Settings,
+  '/contact': Contact,
+  '/storage-plan': StoragePlan,
+  '/live': LiveCollection,
+  '/collections': FarmerCollection,
+  '/reports/farmer-collection-report': FarmerCollectionReport,
+  '/reports/farmerwise': FarmerwiseCollection,
+  '/reports/vlcc': VlccCollectionReport,
+  '/reports/unionwise': UnionwiseCollection,
+  '/reports/vlc-status': VlcStatus,
+  '/reports/variance': VarianceReport,
+  '/reports/cda': CdaReport,
+  '/reports/cleaning': CleaningReport,
+  '/reports/eko-calibration': EkoCalibration,
+  '/reports/eko-correction': EkoCorrection,
+  '/transactions/vlc-milk-entry': VlcMilkEntry,
+  '/transactions/farmer-milk-entry': FarmerMilkEntry,
+  '/transactions/manage-collection': ManageCollection,
+  '/transactions/sale-entry': SaleEntry,
+  '/transactions/deduction-entry': DeductionEntry,
+  '/farmers': Farmers,
+  '/farmers/report': Farmers,
+  '/centers': Centers,
+  '/rates': RateChart,
+  '/master/vlc-master': VlcMaster,
+  '/master/farmer-master': FarmerMaster,
+  '/master/excel-rate-upload': RateMaster,
+  '/master/rate-status': RateStatus,
+  '/master/deduction-master': DeductionMaster,
+  '/billing': Billing,
+  '/billing/farmer-bill': FarmerBill,
+  '/billing/bank-payment-summary': BankPaymentSummary,
+  '/billing/cash-payment-summary': CashPaymentSummary,
+  '/billing/deduction-priority': DeductionPriority,
+  '/billing/standard-deduction': StandardDeduction,
+  '/billing/vlc-standard-deduction': VlcStandardDeduction,
+  '/billing/cattlefeed-farmer-bill': CattleFeedFarmerBill,
+  '/billing/vlc-milk-bill': VlcMilkBill,
+  '/portal/account/receipt-voucher': ReceiptVoucher,
+  '/portal/account/payment-voucher': PaymentVoucher,
+  '/settings/dpu-settings': DpuSettings,
+  '/settings/mobile-app': MobileAppSettings,
+  '/settings/eko-milk-settings': EkoMilkSettings,
+  '/administrator/user-access': UserAccess,
+  '/administrator/bill-unfreeze': BillUnfreeze,
+  '/administrator/bill-freeze': BillUnfreeze,
+  '/administrator/dpu-sync-async': DpuSyncAsync, 
+  '/portal/administrator/encryptiondecryption': EncryptionDecryption,
+  '/quality': Quality,
+  '/pipeline': Pipeline,
+  '/portal/*': PortalForm,
+};
 
 const ScrollToTop: React.FC = () => {
   const { pathname } = useLocation();
-
   useEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }, [pathname]);
-
   return null;
+};
+
+const HomeRoute: React.FC = () => {
+  const { user } = useAuth();
+  const landing = landingRouteFor(user?.email);
+  if (landing) return <Navigate to={landing} replace />;
+  return <Dashboard />;
 };
 
 const SessionGate: React.FC = () => {
@@ -89,15 +148,12 @@ const SessionGate: React.FC = () => {
     }
     if (isSessionDataLoaded()) {
       setReady(true);
-      if (profile.userId) void refreshMenu(profile.userId);
+      if (profile.userId) void ensureMenu(profile.userId);
       return;
     }
-
-    started.current ??= loadSessionData(profile).then(() =>
-      applySession(profile),
-    );
+    started.current ??= loadSessionData(profile).then(() => applySession(profile));
     let alive = true;
-    started.current.then(() => {
+    void started.current.then(() => {
       if (alive) setReady(true);
     });
     return () => {
@@ -106,17 +162,15 @@ const SessionGate: React.FC = () => {
   }, [profile, logout]);
 
   if (!profile) return <Navigate to="/login" replace />;
-  return ready ? <Outlet /> : <PageLoader />;
+  return ready ? <Outlet /> : <PageLoader full />;
 };
 
-// Har page ka guard: route sidebar (getMenu API) mein ho tabhi khulega, warna NotFound.
+
 const RouteGate: React.FC = () => {
   const { pathname } = useLocation();
   const sections = useNav();
   return isRouteAllowed(sections, pathname) ? <Outlet /> : <NotFound />;
 };
-
-const FarmerCollectionRoute: React.FC = () => <Collections only="farmer" />;
 
 const Protected: React.FC = () => {
   const { user } = useAuth();
@@ -125,175 +179,26 @@ const Protected: React.FC = () => {
 
 const App: React.FC = () => {
   const { user } = useAuth();
-
   return (
-    <>
+    <ErrorBoundary>
       <ScrollToTop />
-      <Suspense fallback={<PageLoader />}>
+      <Suspense fallback={<PageLoader full />}>
         <Routes>
-          <Route
-            path="/login"
-            element={user ? <Navigate to="/" replace /> : <Login />}
-          />
-          <Route path="/contact" element={<Contact />} />
+          <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
+          <Route path="/register" element={user ? <Navigate to="/" replace /> : <Login />} />
           <Route element={<Protected />}>
-            <Route element={<AppLayout />}>
-            <Route element={<RouteGate />}>
-              <Route index element={<Dashboard />} />
-              <Route path="live" element={<LiveCollection />} />
-
-
-              {/* Reports */}
-              <Route path="collections" element={<FarmerCollectionRoute />} />
-              <Route
-                path="reports/farmerwise"
-                element={
-                  <Collections only="entry" />
-                }
-              />
-              <Route
-                path="reports/vlcc"
-                element={
-                  <Collections only="vlcc" />
-                }
-              />
-              <Route path="reports/cda" element={<CdaReport />} />
-              <Route
-                path="reports/cleaning"
-                element={
-                  <CleaningReport />
-                }
-              />
-              <Route
-                path="reports/eko-calibration"
-                element={
-                  <EkoCalibration />
-                }
-              />
-
-              {/* Transactions */}
-              <Route
-                path="transactions/vlc-milk-entry"
-                element={
-                  <VlcMilkEntry />
-                }
-              />
-              <Route
-                path="transactions/farmer-milk-entry"
-                element={
-                  <FarmerMilkEntry />
-                }
-              />
-              <Route
-                path="transactions/manage-collection"
-                element={
-                  <ManageCollection />
-                }
-              />
-
-              {/* master */}
-              <Route path="farmers" element={<Farmers />} />
-              <Route path="farmers/report" element={<Farmers />} />
-              <Route
-                path="master/farmer-master"
-                element={
-                  <FarmerMaster />
-                }
-              />
-              <Route
-                path="master/vlc-master"
-                element={
-                  <VlcMaster />
-                }
-              />
-              <Route
-                path="master/excel-rate-upload"
-                element={
-                  <RateMaster />
-                }
-              />
-              <Route
-                path="master/rate-status"
-                element={
-                  <RateStatus />
-                }
-              />
-              <Route path="centers" element={<Centers />} />
-              <Route path="rates" element={<RateChart />} />
-              <Route path="billing" element={<Billing />} />
-              <Route path="billing/farmer-bill" element={<FarmerBill />} />
-              <Route path="billing/standard-deduction" element={<StandardDeduction />} />
-              <Route path="billing/vlc-standard-deduction" element={<VlcStandardDeduction />} />
-              <Route path="billing/cash-payment-summary" element={<CashPaymentSummary />} />
-              <Route
-                path="billing/bank-payment-summary"
-                element={
-                  <BankPaymentSummary />
-                }
-              />
-              <Route
-                path="billing/cattlefeed-farmer-bill"
-                element={
-                  <CattleFeedFarmerBill />
-                }
-              />
-              <Route path="quality" element={<Quality />} />
-              <Route path="pipeline" element={<Pipeline />} />
-              <Route
-                path="reports/unionwise"
-                element={
-                  <UnionwiseCollection />
-                }
-              />
-              <Route
-                path="reports/vlc-status"
-                element={
-                  <VlcStatus />
-                }
-              />
-              <Route
-                path="reports/variance"
-                element={
-                  <VarianceReport />
-                }
-              />
-              <Route
-                path="settings/mobile-app"
-                element={
-                  <MobileAppSettings />
-                }
-              />
-              <Route
-                path="settings/dpu-settings"
-                element={
-                  <DpuSettings />
-                }
-              />
-              <Route
-                path="settings/eko-milk-settings"
-                element={
-                  <EkoMilkSettings />
-                }
-              />
-              <Route path="settings" element={<Settings />} />
-              <Route path="administrator/user-access" element={<UserAccess />} />
-              <Route path="administrator/bill-freeze" element={<BillFreeze />} />
-              <Route path="administrator/dpu-sync-async" element={<DpuSyncAsync />} />
-              <Route path="transactions/deduction-entry" element={<DeductionEntry />} />
-              <Route path="transactions/sale-entry" element={<SaleEntry />} />
-              <Route path="reports/eko-correction" element={<EkoCorrection />} />
-              <Route path="account/payment-voucher" element={<PaymentVoucher />} />
-              <Route path="account/receipt-voucher" element={<ReceiptVoucher />} />
-              <Route path="billing/vlc-milk-bill" element={<VlcMilkBill />} />
-              <Route path="profile" element={<Profile />} />
-              <Route path="portal/*" element={<FormPlaceholder />} />
+            <Route element={<AppShell />}>
+              <Route element={<RouteGate />}>
+                {Object.entries(PAGES).map(([path, Page]) =>
+                  path === '/' ? <Route key={path} index element={<HomeRoute />} /> : <Route key={path} path={path} element={<Page />} />,
+                )}
+              </Route>
               <Route path="*" element={<NotFound />} />
-            </Route>
             </Route>
           </Route>
         </Routes>
       </Suspense>
-    </>
+    </ErrorBoundary>
   );
 };
 

@@ -1,7 +1,9 @@
 import { BASE_URL } from "../config";
-import { directGet, gatewayGet, gatewayText } from "../http/client";
+import { directGet, gatewayGet, gatewayText, listOf } from "../http/client";
+import { dpuGet, dpuSave, dpuSaveAttempts, dpuWrite } from "../http/dpu";
 import { ApiError, EmptyReplyError } from "../http/errors";
-import { encryptPayload } from "../../lib/crypto";
+import { getSession } from "../session";
+import { encryptPayload, encryptXorPayload } from "../../lib/crypto";
 
 const gatewayRoot = (): string => {
   const root = BASE_URL || "https://smartx.shivinfotech.co.in";
@@ -24,6 +26,263 @@ export async function readPath(path: string): Promise<unknown> {
       throw first;
     }
   }
+}
+
+/** GET on the DPU API (https://dpu.shivinfotech.co.in/api/Login/<name>). An empty reply means an empty list. */
+export async function readDpuPath(path: string): Promise<unknown> {
+  try {
+    return await dpuGet(path, 0);
+  } catch (e) {
+    if (e instanceof EmptyReplyError) return [];
+    throw e;
+  }
+}
+
+export const payloadBody = (value: unknown): { payload: string } => ({
+  payload: encryptXorPayload(value),
+});
+
+const errText = (e: unknown): string =>
+  (e instanceof Error ? e.message : String(e))
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 160);
+
+const authHeaders = (): Record<string, string> => {
+  const token = getSession()?.token;
+  return {
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+};
+
+const REMEMBER = "smartx.voucher.format.";
+const remembered = (key: string): string => {
+  try {
+    return localStorage.getItem(REMEMBER + key) ?? "";
+  } catch {
+    return "";
+  }
+};
+const remember = (key: string, name: string): void => {
+  try {
+    localStorage.setItem(REMEMBER + key, name);
+  } catch {
+    /* ignore */
+  }
+};
+const preferFirst = <T extends { name: string }>(
+  key: string,
+  list: T[],
+): T[] => {
+  const known = remembered(key);
+  return [
+    ...list.filter((t) => t.name === known),
+    ...list.filter((t) => t.name !== known),
+  ];
+};
+
+interface ListTry {
+  name: string;
+  run: () => Promise<unknown>;
+}
+
+export async function readVoucherList(
+  key: string,
+  path: string,
+  params: Record<string, string>,
+): Promise<Array<Record<string, unknown>>> {
+  const url = `${path}?${new URLSearchParams(params).toString()}`;
+  const post = (name: string, body: unknown): ListTry => ({
+    name,
+    run: () =>
+      dpuWrite(
+        url,
+        { method: "POST", headers: authHeaders(), body: JSON.stringify(body) },
+        1,
+      ),
+  });
+
+  const tries: ListTry[] = preferFirst(key, [
+    post("post-payload-params", { payload: encryptXorPayload(params) }),
+    post("post-payload-array", { payload: encryptXorPayload([params]) }),
+    post("post-json", params),
+    { name: "get-query", run: () => dpuGet(url, 1, undefined, true) },
+  ]);
+  const failed: string[] = [];
+  let lastAuth: unknown = null;
+  for (const t of tries) {
+    try {
+      const rows = listOf<Record<string, unknown>>(await t.run());
+      remember(key, t.name);
+      return rows;
+    } catch (e) {
+      if (e instanceof EmptyReplyError) return [];
+      if (e instanceof ApiError && /empty reply/i.test(e.message)) return [];
+      if (e instanceof ApiError && e.kind === "auth") lastAuth = e;
+      failed.push(`${t.name}: ${errText(e)}`);
+    }
+  }
+  if (lastAuth) throw lastAuth;
+  throw new ApiError(
+    `The voucher list could not be read (${failed.join(" | ")}).`,
+    "server",
+  );
+}
+
+/**
+ * Save a voucher: ONE POST whose body is { payload } = the voucher JSON, XOR + base64. If a failed attempt still
+ * stored the row, the day's count grows and the save is treated as done - a retry can never create a duplicate.
+ */
+export async function saveVoucherPayload(
+  path: string,
+  fields: VoucherFields,
+  count: () => Promise<number>,
+  label: string,
+): Promise<string> {
+  let before = -1;
+  try {
+    before = await count();
+  } catch {
+    before = -1;
+  }
+  try {
+    const message = await dpuSaveAttempts(
+      `${label}Save`,
+      [
+        { label: "payload-params", path, body: payloadBody(fields) },
+        {
+          label: "payload-aes-params",
+          path,
+          body: { payload: encryptPayload(fields) },
+        },
+        {
+          label: "payload-aes-array",
+          path,
+          body: { payload: encryptPayload([fields]) },
+        },
+        {
+          label: "Payload-aes-params",
+          path,
+          body: { Payload: encryptPayload(fields) },
+        },
+
+        {
+          label: "payload-data-text",
+          path,
+          body: payloadBody({ data: JSON.stringify(fields) }),
+        },
+        {
+          label: "payload-Data-text",
+          path,
+          body: payloadBody({ Data: JSON.stringify(fields) }),
+        },
+        {
+          label: "payload-json-text",
+          path,
+          body: payloadBody({ json: JSON.stringify(fields) }),
+        },
+        {
+          label: "payload-data-array-text",
+          path,
+          body: payloadBody({ data: JSON.stringify([fields]) }),
+        },
+        { label: "payload-array", path, body: payloadBody([fields]) },
+        { label: "json-params", path, body: fields },
+        { label: "json-array", path, body: [fields] },
+      ],
+      "POST",
+      // "Please check data." (HTTP 200, Success:false) = this layout is not what the server wants: try the next one.
+      /please\s*check\s*data/i,
+    );
+    return message || "Record Saved.";
+  } catch (e) {
+    if (e instanceof ApiError && e.kind !== "auth" && before >= 0) {
+      try {
+        if ((await count()) > before) return "Saved";
+      } catch {
+        /* list may be failing too */
+      }
+    }
+    throw e;
+  }
+}
+
+export async function deleteVoucherById(opts: {
+  key: string;
+  deletePath: string;
+  savePath: string;
+  id: string;
+  row: Record<string, unknown>;
+  stillThere?: () => Promise<boolean>;
+}): Promise<string> {
+  const { key, deletePath, id, row, stillThere } = opts;
+  const num = /^\d+$/.test(id) ? Number(id) : id;
+  const url = `${deletePath}?id=${encodeURIComponent(id)}`;
+
+  const send = (method: "DELETE" | "POST", path: string, body?: unknown) =>
+    dpuSave(
+      path,
+      body === undefined ? undefined : JSON.stringify(body),
+      method,
+      authHeaders(),
+    );
+
+  const tries: ListTry[] = preferFirst(`delete.${key}`, [
+    {
+      name: "post-payload-id",
+      run: () => send("POST", url, payloadBody({ id: String(id) })),
+    },
+    {
+      name: "post-payload-id-pascal",
+      run: () => send("POST", url, payloadBody({ Id: num })),
+    },
+    {
+      name: "post-payload-row",
+      run: () => send("POST", url, payloadBody(row)),
+    },
+    {
+      name: "post-payload-array",
+      run: () => send("POST", url, payloadBody([{ id: String(id) }])),
+    },
+    { name: "post-query-only", run: () => send("POST", url) },
+    { name: "delete-query", run: () => send("DELETE", url) },
+    {
+      name: "delete-payload-id",
+      run: () => send("DELETE", url, payloadBody({ id: String(id) })),
+    },
+  ]);
+
+  const failed: string[] = [];
+  for (const t of tries) {
+    try {
+      const reply = await t.run();
+      const message = typeof reply === "string" ? reply : "";
+      if (stillThere) {
+        let present = false;
+        try {
+          present = await stillThere();
+        } catch {
+          present = false; // the list cannot be read: believe the server's answer, the page re-reads the list anyway
+        }
+        if (present) {
+          failed.push(
+            `${t.name}: answered OK but the voucher is still in the list`,
+          );
+          continue;
+        }
+      }
+      remember(`delete.${key}`, t.name);
+      return message || "Deleted";
+    } catch (e) {
+      if (e instanceof ApiError && e.kind === "auth") throw e;
+      failed.push(`${t.name}: ${errText(e)}`);
+    }
+  }
+  throw new ApiError(
+    `The server did not delete voucher ${id}. ${failed.slice(0, 4).join(" | ")}`,
+    "server",
+  );
 }
 
 export async function sendPath(
@@ -56,7 +315,8 @@ const buildJson = (fields: VoucherFields): RequestInit => ({
 
 const buildUrlEncoded = (fields: VoucherFields): RequestInit => {
   const p = new URLSearchParams();
-  for (const [key, value] of Object.entries(fields)) p.append(key, String(value));
+  for (const [key, value] of Object.entries(fields))
+    p.append(key, String(value));
   p.append("data", JSON.stringify(fields));
   return {
     method: "POST",
@@ -87,11 +347,6 @@ const zeroDeduction = (f: VoucherFields): VoucherFields => ({
   DeductionType: f.DeductionType === "" ? "0" : f.DeductionType,
 });
 
-/**
- * The voucher endpoint answers 500 when the body is not shaped the way the
- * portal sends it. The formats below are tried in order, and the one that
- * works is remembered for the rest of the session.
- */
 const ATTEMPTS: Attempt[] = [
   { name: "json", build: buildJson },
   { name: "json+deduction0", build: buildJson, tweak: zeroDeduction },
@@ -217,9 +472,8 @@ export async function saveVoucherForm(
   path: string,
   fields: VoucherFields,
   count: () => Promise<number>,
-  label: string,
+  _label: string,
 ): Promise<string> {
-  console.info(`[${label}] SAVE -> POST ${path}  payload=${JSON.stringify(fields)}`);
   const data = encryptPayload(fields);
 
   let before = -1;
@@ -234,11 +488,9 @@ export async function saveVoucherForm(
     try {
       const text = await sendPath(path, () => build(data));
       assertNotError(text);
-      console.info(`[${label}] SAVE <- ${text.slice(0, 200)}`);
       return text;
     } catch (e) {
       lastError = e;
-      console.warn(`[${label}] save attempt failed:`, e);
       if (!retryable(e)) throw e;
       if (before >= 0) {
         try {

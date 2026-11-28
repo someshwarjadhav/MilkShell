@@ -1,19 +1,21 @@
-import {
-  clearRequestMemo,
-  gatewayGet,
-  gatewayPostJson,
-  listOf,
-} from "../http/client";
-import { dpuGet, dpuSaveAttempts, withNumbers } from "../http/dpu";
+import { clearRequestMemo, listOf } from "../http/client";
+import { dpuGet, dpuPostJson, dpuSaveAttempts, withNumbers } from "../http/dpu";
+import { DPU } from "../http/dpuEndpoints";
 import { encryptXorPayload } from "../../lib/crypto";
 import { ApiError } from "../http/errors";
 import { mapMaster, type MasterFarmer } from "../farmer/farmerBook";
 import { isObj, norm, rowsFrom } from "../utils/loose";
 import type { RawLoose } from "../types/raw";
+import {
+  getSavedRateList,
+  showRate,
+  toIsoDate,
+  type RateGrid,
+} from "../master/rate.api";
 
-export const FARMER_MASTER_PATH = "/home/farmermaster";
 // DPU API: https://dpu.shivinfotech.co.in/api/Login/<endpoint>
-export const FARMER_RATE_PATH = "/Login/getRate";
+export const FARMER_MASTER_PATH = DPU.farmerMaster;
+export const FARMER_RATE_PATH = DPU.getRate;
 export const FARMER_MILK_SAVE_PATH = "/Login/MilkCollection";
 
 export type RateRow = Record<string, unknown>;
@@ -36,7 +38,11 @@ async function cached<T>(
 export const getFarmers = (vlcid: string): Promise<MasterFarmer[]> =>
   cached(`farmers:${vlcid}`, 60, async () => {
     const rows = listOf<RawLoose>(
-      await gatewayPostJson(FARMER_MASTER_PATH, { VillageIds: vlcid }),
+      await dpuPostJson(
+        FARMER_MASTER_PATH,
+        { VillageIds: vlcid, id: vlcid, vlccid: vlcid, stationid: vlcid },
+        1,
+      ),
     );
     return mapMaster(rows)
       .filter((f) => f.farmerId)
@@ -44,12 +50,6 @@ export const getFarmers = (vlcid: string): Promise<MasterFarmer[]> =>
         a.farmerId.localeCompare(b.farmerId, undefined, { numeric: true }),
       );
   });
-
-// GET /api/Login/getRate?rateId=
-// The DPU getRate answers { success:false, message:"Expected end of string ... BytePositionInLine: 2033" } for a chart
-// longer than ~2033 characters (SQL Server splits long JSON text into 2033-character rows and the API reads only the
-// first one - a server-side bug). So when it fails, the old portal's getRate (the one that works) is used instead.
-export const FARMER_RATE_FALLBACK_PATH = "/dairy/dairy/getRate";
 
 const rateRows = (json: unknown): RateRow[] | undefined => {
   if (isObj(json) && (json.success ?? json.Success) === false) {
@@ -60,29 +60,96 @@ const rateRows = (json: unknown): RateRow[] | undefined => {
   return rowsFrom(json);
 };
 
-export const getRateChart = (rateId: string): Promise<RateRow[]> =>
-  cached(`rate:${rateId}`, 60, async () => {
-    let why = "";
+export function gridToRateRows(grid: RateGrid, milkType?: string): RateRow[] {
+  const rows: RateRow[] = [];
+  for (const r of grid.rows) {
+    grid.snfs.forEach((snf, i) => {
+      const rate = r.rates[i];
+      if (rate !== null && rate !== undefined) {
+        rows.push({
+          fat: r.fat,
+          snf: snf,
+          rate: rate,
+          ...(milkType ? { milktype: milkType } : {}),
+        });
+      }
+    });
+  }
+  return rows;
+}
+
+export const getRateChart = (
+  rateId: string,
+  milkType?: string,
+  date?: string,
+): Promise<RateRow[]> => {
+  const m = (milkType || "").toUpperCase();
+  const d = date || "";
+  const cacheKey = `rate:${rateId}:${m}:${d}`;
+  return cached(cacheKey, 60, async () => {
+    let dpuRows: RateRow[] | undefined;
+    let dpuWhy = "";
+    // 1. First, try the legacy DPU getRate endpoint
     try {
-      const rows = rateRows(
-        await dpuGet(`${FARMER_RATE_PATH}?rateId=${encodeURIComponent(rateId)}`, 1),
+      dpuRows = rateRows(
+        await dpuGet(
+          `${FARMER_RATE_PATH}?rateId=${encodeURIComponent(rateId)}`,
+          1,
+        ),
       );
-      if (rows) return rows;
-      why = "the DPU getRate did not return the chart";
+      if (dpuRows && dpuRows.length > 0) return dpuRows;
+      if (!dpuRows) dpuWhy = "the DPU getRate did not return the chart";
     } catch (e) {
       if (e instanceof ApiError && e.kind === "auth") throw e;
-      why = e instanceof Error ? e.message : String(e);
+      dpuWhy = e instanceof Error ? e.message : String(e);
     }
+
+    // 2. Fallback: load rate chart uploaded through Rate Master (ShowRateWeb / getSavedRateList)
     try {
-      const rows = rateRows(
-        await gatewayGet(`${FARMER_RATE_FALLBACK_PATH}?rateId=${encodeURIComponent(rateId)}`, 1),
-      );
-      if (rows) return rows;
+      const savedList = await getSavedRateList(rateId, "1");
+      if (savedList && savedList.length > 0) {
+        const matches = m
+          ? savedList.filter((s) => s.milkType.toUpperCase() === m)
+          : savedList;
+        const candidates = matches.length > 0 ? matches : savedList;
+
+        const isoTarget = d ? toIsoDate(d) : "";
+        const sorted = [...candidates].sort((a, b) => {
+          const da = toIsoDate(a.date);
+          const db = toIsoDate(b.date);
+          return db.localeCompare(da);
+        });
+
+        const chosen =
+          (isoTarget
+            ? sorted.find((s) => toIsoDate(s.date) <= isoTarget)
+            : undefined) ?? sorted[0];
+
+        if (chosen) {
+          const grid = await showRate(
+            rateId,
+            toIsoDate(chosen.date),
+            chosen.milkType,
+            chosen.rangeType,
+          );
+          if (grid && grid.rows && grid.rows.length > 0) {
+            const rows = gridToRateRows(grid, chosen.milkType);
+            if (rows.length > 0) return rows;
+          }
+        }
+      }
     } catch {
-      /* fall through to the error below */
+      // Proceed to standard error handling below
     }
-    throw new ApiError(`the server could not return the rate chart${why ? ` (${why})` : ""}.`, "server");
+
+    if (dpuRows && dpuRows.length === 0) return [];
+
+    throw new ApiError(
+      `the server could not return the rate chart${dpuWhy ? ` (${dpuWhy})` : ""}.`,
+      "server",
+    );
   });
+};
 
 const pickText = (r: RateRow, names: string[]): string => {
   const keys = Object.keys(r);
@@ -166,11 +233,27 @@ function lookupFlat(
   p: { fat: number; snf: number; clr: number; milk: string },
 ): number | null {
   for (const r of rows) {
-    const fatV = pickText(r, ["fat", "fatpercent", "fatper"]);
+    const fatV = pickText(r, [
+      "fat",
+      "fatpercent",
+      "fatper",
+      "startfat",
+      "fatstart",
+      "fatvalue",
+      "fatrange",
+    ]);
     if (!fatV || !near(p.fat, fatV)) continue;
     if (!sameMilk(p.milk, pickText(r, ["milktype", "milk"]))) continue;
 
-    const snfV = pickText(r, ["snf", "snfpercent", "snfper"]);
+    const snfV = pickText(r, [
+      "snf",
+      "snfpercent",
+      "snfper",
+      "endsnf",
+      "snfstart",
+      "snfvalue",
+      "snfrange",
+    ]);
     const clrV = pickText(r, ["clr"]);
     const rateV = pickText(r, [
       "rate",
@@ -178,6 +261,11 @@ function lookupFlat(
       "rateperltr",
       "rateperliter",
       "rates",
+      "srate",
+      "ratevalue",
+      "amount",
+      "price",
+      "value",
     ]);
 
     if (snfV || clrV) {
@@ -274,18 +362,37 @@ export const buildFarmerMilkPayload = (e: FarmerMilkEntry) => {
 // Body { "Payload": "<XOR + base64>" } (the server answers "not a valid Base-64 string" to AES text). Inside, the old
 // portal's form field is kept: id = the JSON text of the entry list.
 const FARMER_NUMBER_FIELDS = [
-  "sampleno", "qty", "fat", "snf", "water", "clr", "rtpl", "amount",
-  "qtyauto", "qltyauto", "kgltrconst", "ltrkgconst", "syncdirection", "usbflag", "paymentid",
+  "sampleno",
+  "qty",
+  "fat",
+  "snf",
+  "water",
+  "clr",
+  "rtpl",
+  "amount",
+  "qtyauto",
+  "qltyauto",
+  "kgltrconst",
+  "ltrkgconst",
+  "syncdirection",
+  "usbflag",
+  "paymentid",
 ];
 
 export async function postFarmerMilk(entry: FarmerMilkEntry): Promise<string> {
-  const rows = [buildFarmerMilkPayload(entry)] as Array<Record<string, unknown>>;
+  const rows = [buildFarmerMilkPayload(entry)] as Array<
+    Record<string, unknown>
+  >;
   const nums = withNumbers(rows, FARMER_NUMBER_FIELDS);
   const xor = (v: unknown) => ({ Payload: encryptXorPayload(v) });
   const path = FARMER_MILK_SAVE_PATH;
   const message = await dpuSaveAttempts("MilkCollection", [
     { label: "xor-id-text", path, body: xor({ id: JSON.stringify(rows) }) },
-    { label: "xor-id-text-numbers", path, body: xor({ id: JSON.stringify(nums) }) },
+    {
+      label: "xor-id-text-numbers",
+      path,
+      body: xor({ id: JSON.stringify(nums) }),
+    },
     { label: "xor-rows", path, body: xor(rows) },
     { label: "xor-id-array", path, body: xor({ id: rows }) },
     { label: "xor-data-text", path, body: xor({ data: JSON.stringify(rows) }) },

@@ -1,8 +1,9 @@
-import type { CollectionEntry } from './collectionEntry';
+import type { CollectionEntry } from '../data/farmerCollection';
 import { excelFileName, exactExcelFileName } from './fileName';
 import { GLOBALS } from './global';
 import { getSession } from '../services/session';
-import { exportPDF, loadXlsx, type ColType, type ExportTable } from './tableExport';
+import { getExcelVersion } from '../services/settings/plantSettings.api';
+import { exportPDF, loadXlsx, oneExcelAtATime, type ColType, type ExportTable } from './exporters';
 
 /**
  * Bansi's Farmer Collection sheet (All 11-10-26_20-10-26.xlsx):
@@ -25,7 +26,27 @@ export const BANSI_LOGIN_EMAILS: string[] = ['bansidairynagpur@gmail.com'];
  *   - user id 307 (live STIPL server) is Bansi's own id
  *   - user id 259 / MCC 183 (DPU server) is shared with copies of the Bansi record, so the login e-mail must be Bansi's
  */
-export const isBansiUser = (): boolean => {
+/**
+ * Excel version is decided by the plant settings API (/api/Login/settings, row of the logged-in PlantId,
+ * else the PlantId 0 row = version 1):
+ *   1 = normal Excel (every other plant)
+ *   2 = Athare Excel (only the Farmer Collection report has it)
+ *   3 = Bansi Excel layout
+ * The old hard-coded user-id check is kept below as `isBansiUserLegacy` (not used any more).
+ */
+export const EXCEL_NORMAL = 1;
+export const EXCEL_ATHARE = 2;
+export const EXCEL_BANSI = 3;
+export const isAthareUser = (): boolean => getExcelVersion() === EXCEL_ATHARE;
+/** the 3 cases of the version logic in one place: 3 = bansi, 2 = athare, anything else (1 / PlantId 0) = normal */
+export type ExcelLayout = 'normal' | 'athare' | 'bansi';
+export const excelLayout = (): ExcelLayout => {
+  const v = getExcelVersion();
+  return v === EXCEL_BANSI ? 'bansi' : v === EXCEL_ATHARE ? 'athare' : 'normal';
+};
+export const isBansiUser = (): boolean => getExcelVersion() === EXCEL_BANSI;
+
+export const isBansiUserLegacy = (): boolean => {
   const userId = String(GLOBALS.userid ?? '').trim();
   if (userId === '307') return true;
   const sharedRecord = BANSI_USER_IDS.includes(userId) || BANSI_MCC_LOGIN_IDS.includes(String(GLOBALS.mccLoginId ?? '').trim());
@@ -153,7 +174,10 @@ export const bansiFileName = (scope: string, from: string, to: string): string =
 const COL_WIDTHS = [6, 36, 11, 11, 11, 13, 7, 7, 9, 13, 13, 8, 16, 11, 11];
 
 /** `exactName` (Old Excel Export): file saved as exactly that name, sheet called Sheet1, no date in the name */
-export async function exportBansiSheet(sheet: BansiSheet, fileScope: string, exactName?: string): Promise<void> {
+export function exportBansiSheet(sheet: BansiSheet, fileScope: string, exactName?: string): Promise<void> {
+  return oneExcelAtATime(() => writeBansiSheet(sheet, fileScope, exactName));
+}
+async function writeBansiSheet(sheet: BansiSheet, fileScope: string, exactName?: string): Promise<void> {
   const XLSX = await loadXlsx();
   const NCOL = BANSI_HEAD.length;
   const pad = (row: Array<string | number>): Array<string | number> => [...row, ...Array.from({ length: Math.max(0, NCOL - row.length) }, () => '')];
@@ -257,7 +281,10 @@ export const bansiReportFileName = (o: BansiReportOptions): string => {
   return `${day} ${shift}`;
 };
 
-export async function exportBansiReport(rows: CollectionEntry[], o: BansiReportOptions): Promise<void> {
+export function exportBansiReport(rows: CollectionEntry[], o: BansiReportOptions): Promise<void> {
+  return oneExcelAtATime(() => writeBansiReport(rows, o));
+}
+async function writeBansiReport(rows: CollectionEntry[], o: BansiReportOptions): Promise<void> {
   const XLSX = await loadXlsx();
 
   // station order = centre code order (1, 2, 3 ...), same as the Bansi sheet

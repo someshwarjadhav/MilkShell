@@ -3,11 +3,7 @@ import {
   encryptPayload,
   hasEncryptionKey,
 } from "../../lib/crypto";
-import { BASE_URL as CONFIG_BASE_URL } from "../config";
-import {
-  resolveStaticLogin,
-  staticLoginActive,
-} from "../../config/staticLogin";
+import { DPU_HOST } from "../http/dpuEndpoints";
 import { ApiError } from "../http/errors";
 
 export interface LoginProfile {
@@ -24,15 +20,14 @@ export interface LoginProfile {
   mccName?: string;
   userId?: string;
   centerStationId?: string;
- 
+
   stationByVlcc?: Record<string, string>;
 }
 
 type Obj = Record<string, unknown>;
 
-
-const BASE_URL = CONFIG_BASE_URL || "https://smartx.shivinfotech.co.in";
-const LOGIN_PATH = import.meta.env.VITE_LOGIN_PATH || "/home/userlogin";
+// Login now goes to the DPU host: https://dpu.shivinfotech.co.in/userlogin
+const LOGIN_URL = `${DPU_HOST}/api/login/userlogin`;
 const TIMEOUT_MS = 20_000;
 
 const isObj = (v: unknown): v is Obj =>
@@ -107,8 +102,14 @@ function pickIds(rows: Obj[], names: string[]): string[] {
 function pickStationByVlcc(rows: Obj[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const row of rows) {
-    const ids = pickIds([row], ["sessionid", "vlccid", "vlccids", "vlccode", "vlcid"]);
+    const ids = pickIds(
+      [row],
+      ["sessionid", "vlccid", "vlccids", "vlccode", "vlcid"],
+    );
     const codes = pickIds([row], ["customstationid"]);
+    // Pair by position ONLY when both lists have the same length. If they differ (e.g. Numax: 31 ids vs 36 codes)
+    // the positions no longer match, so a pair would put the wrong code on a VLC - the real code then comes from the VLC master API.
+    if (codes.length !== ids.length) continue;
     ids.forEach((id, i) => {
       const code = codes[i];
       if (code && code !== id) out[id] = code;
@@ -304,7 +305,6 @@ function unwrap(json: unknown): unknown {
     try {
       return decryptPayload(json.data);
     } catch (error) {
-      console.error("[api] Could not decrypt the server response:", error);
       throw new ApiError(
         "The server reply could not be read. Please contact support.",
       );
@@ -314,13 +314,13 @@ function unwrap(json: unknown): unknown {
 }
 
 async function postJson(
-  path: string,
+  url: string,
   body: unknown,
 ): Promise<{ ok: boolean; status: number; json: unknown }> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(`${BASE_URL}${path}`, {
+    const res = await fetch(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -335,9 +335,6 @@ async function postJson(
       "text/html",
     );
     if (isHtml) {
-      console.error(
-        `[api] Expected JSON but got HTML from ${res.url}. Check VITE_API_BASE_URL, VITE_LOGIN_PATH and the proxy.`,
-      );
       throw new ApiError(
         "The sign-in service is not reachable right now. Please try again later.",
       );
@@ -374,20 +371,8 @@ export async function loginApi(
   username: string,
   password: string,
 ): Promise<LoginResult> {
- 
-  const found = await resolveStaticLogin(username, password);
-  if (found.kind === "match") {
-    const profile = mapLoginResponse(found.record, username);
-    return { profile, record: sanitizeLoginRecord(found.record) };
-  }
-  if (found.kind === "denied" && staticLoginActive()) {
-    throw new ApiError("Incorrect username or password.");
-  }
-
+  // login always goes to the DPU API
   if (!hasEncryptionKey()) {
-    console.error(
-      "[api] VITE_ENCRYPTION_KEY is missing. Add it to .env.local (next to package.json) and restart `npm run dev`.",
-    );
     throw new ApiError(
       import.meta.env.DEV
         ? "VITE_ENCRYPTION_KEY is missing in .env.local. Add it and restart `npm run dev`."
@@ -399,13 +384,12 @@ export async function loginApi(
   try {
     payload = encryptPayload({ username, password });
   } catch (error) {
-    console.error("[api] Encryption failed:", error);
     throw new ApiError(
       "Sign-in is not configured correctly. Please contact support.",
     );
   }
 
-  const { ok, status, json } = await postJson(LOGIN_PATH, { payload });
+  const { ok, status, json } = await postJson(LOGIN_URL, { payload });
 
   let decoded: unknown;
   try {
@@ -414,7 +398,6 @@ export async function loginApi(
     if (ok) throw error;
     decoded = json;
   }
-
 
   if (!ok) {
     const message = isObj(decoded)
