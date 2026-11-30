@@ -1,6 +1,7 @@
 import type * as React from "react";
 import type { ReactNode } from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import { useRef, useState } from "react";
+import { motion } from "framer-motion";
 import type { LucideIcon } from "lucide-react";
 import {
   AlertCircle,
@@ -8,38 +9,30 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  Printer,
   Radio,
   RefreshCw,
 } from "lucide-react";
 import { Button } from "./ui/Button";
 import { Badge } from "./ui/Badge";
+import { ResultPerPage } from "./ui/ResultPerPage";
 import { PageHeader } from "./ui/PageHeader";
 import { nf } from "../lib/format";
 import { cn } from "../lib/cn";
 
-export type ExportKind = "xls" | "pdf" | "csv";
+export type ExportKind = "xls" | "pdf" | "csv" | "print";
+/** Buttons the report bar can show: the three export kinds plus Print / Download (Farmer Bill). */
+export type BarKind = ExportKind | "print" | "download";
 
 export const IconBadge: React.FC<{
   icon: LucideIcon;
   tone?: string;
   size?: number;
-}> = ({ icon: Icon, tone = "text-brand", size = 18 }) => {
-  const still = useReducedMotion();
-  
-  return (
-    <motion.span
-      className={cn(
-        "grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-current/10",
-        tone,
-      )}
-      animate={still ? undefined : { y: [0, -3, 0] }}
-      transition={{ duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
-      whileHover={{ rotate: [0, -10, 10, 0], scale: 1.08 }}
-    >
-      <Icon size={size} className={tone} />
-    </motion.span>
-  );
-};
+}> = ({ icon: Icon, tone = "text-brand", size = 18 }) => (
+  <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/10 ring-1 ring-brand/15", tone)}>
+    <Icon size={size} className={tone} />
+  </span>
+);
 
 export const CardTitle: React.FC<{
   icon: LucideIcon;
@@ -67,7 +60,7 @@ export const Reveal: React.FC<{
   </motion.div>
 );
 export const ReportPage: React.FC<{ title: string; subtitle?: string; children: ReactNode }> = ({ title, subtitle, children }) => (
-  <div className="min-w-0 space-y-4">
+  <div className="min-w-0 space-y-4 sm:space-y-5">
     <Reveal>
       <PageHeader title={title} subtitle={subtitle} />
     </Reveal>
@@ -179,45 +172,73 @@ export const ReportDataBadge: React.FC<{ state: ReportSourceState }> = ({
   );
 };
 
-const LABEL: Record<ExportKind, string> = {
+const LABEL: Record<BarKind, string> = {
   xls: "Excel",
-  pdf: "PDF / Print",
+  pdf: "PDF Export",
   csv: "CSV",
+  print: "Print",
+  download: "Download",
 };
-const ICON: Record<ExportKind, ReactNode> = {
+const ICON: Record<BarKind, ReactNode> = {
   xls: <FileSpreadsheet size={15} />,
   pdf: <FileText size={15} />,
   csv: <Download size={15} />,
+  print: <Printer size={15} />,
+  download: <Download size={15} />,
 };
 
-export const ReportBar: React.FC<{
+export function ReportBar<K extends BarKind = ExportKind>({ count, hideCount, disabled, kinds, onExport, left, source, labels, pager }: {
   count: number;
+  /** Paging of the table below: shows "Record Count: 1 - 100 of N" and the "Result per page" picker in this bar. */
+  pager?: { page: number; size: number; onSize: (n: number) => void };
   hideCount?: boolean;
   disabled: boolean;
-  kinds: ExportKind[];
-  onExport: (k: ExportKind) => void;
+  kinds: K[];
+  onExport: (k: K) => void;
   left?: ReactNode;
   source?: ReactNode;
-  
-  actions?: ReactNode;
-
-  labels?: Partial<Record<ExportKind, string>>;
-}> = ({ count, hideCount, disabled, kinds, onExport, left, source, actions, labels }) => (
-  <div className="flex flex-col gap-3 border-b border-line px-4 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6">
-    <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
+  /** Optional button captions, e.g. { pdf: "Print Bill" }. */
+  labels?: Partial<Record<K, string>>;
+}) {
+  // each button has its own lock: pressing one never greys out the others
+  const locked = useRef<Set<K>>(new Set());
+  const [busy, setBusy] = useState<ReadonlySet<K>>(() => new Set());
+  const exportOnce = (kind: K) => {
+    if (disabled || locked.current.has(kind)) return;
+    locked.current.add(kind);
+    setBusy(new Set(locked.current));
+    try {
+      onExport(kind);
+    } finally {
+      window.setTimeout(() => {
+        locked.current.delete(kind);
+        setBusy(new Set(locked.current));
+      }, 700);
+    }
+  };
+  return (
+  <div className="flex flex-col gap-3 border-b border-line bg-soft/50 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2">
       {left}
-      {!hideCount && <Badge tone="brand">Record Count: {nf(count)}</Badge>}
+      {!hideCount && (
+        <p className="tnum text-sm text-mute">
+          <span className="font-bold text-ink">Record Count:</span>{" "}
+          {pager ? `${count === 0 ? 0 : (pager.page - 1) * pager.size + 1} - ${Math.min(count, pager.page * pager.size)} of ${nf(count)}` : nf(count)}
+        </p>
+      )}
+      {pager && count > 0 && <ResultPerPage size={pager.size} onSize={pager.onSize} />}
       {source}
     </div>
     <div className="flex flex-wrap gap-2">
-      {actions ?? kinds.map((k) => (
+      {kinds.map((k) => (
         <motion.div key={k} whileHover={{ y: -2 }} whileTap={{ scale: 0.96 }}>
           <Button
+            type="button"
             size="sm"
-            variant="soft"
+            variant={k === "pdf" ? "danger" : k === "print" ? "print" : k === "csv" ? "outline" : "primary"}
             icon={ICON[k]}
-            onClick={() => onExport(k)}
-            disabled={disabled}
+            onClick={() => exportOnce(k)}
+            disabled={disabled || busy.has(k)}
           >
             {labels?.[k] ?? LABEL[k]}
           </Button>
@@ -225,4 +246,5 @@ export const ReportBar: React.FC<{
       ))}
     </div>
   </div>
-);
+  );
+}

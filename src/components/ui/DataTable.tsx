@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react';
 import { cn } from '../../lib/cn';
-import { Select } from './Fields';
-import { EmptyState } from '../EmptyState';
+import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS } from '../../lib/global';
+import { PageBar } from './PageBar';
+import { TableTopBar } from './ResultPerPage';
+import { EmptyState } from './EmptyState';
+import { clipTitle } from '../../lib/clipTitle';
+import { BarsView, CardsView, HeatView, ShareView, TilesView, TimelineView, ViewSwitch, type ViewMode } from './DataViews';
 
 export interface Column<T> {
   key: string;
@@ -11,6 +15,8 @@ export interface Column<T> {
   sort?: (row: T) => number | string;
   align?: 'left' | 'right' | 'center';
   className?: string;
+  /** fixed width in px: a longer value is cut with "..." (hover shows the full text) */
+  width?: number;
 }
 
 interface Props<T> {
@@ -23,13 +29,18 @@ interface Props<T> {
   empty?: ReactNode;
   footerRow?: ReactNode;
   sizeLabel?: string;
+  /** Minimum table width in px before the table scrolls sideways (default 640). */
+  minWidth?: number;
+  /** Extra classes for a row, e.g. to highlight the row being edited. */
+  rowClassName?: (r: T) => string | undefined;
 }
 
-export function DataTable<T>({ columns, rows, rowKey, pageSize = 10, pageSizes = [10, 25, 50, 100], onRowClick, empty, footerRow, sizeLabel = 'Rows' }: Props<T>) {
+export function DataTable<T>({ columns, rows, rowKey, pageSize = DEFAULT_PAGE_SIZE, pageSizes = PAGE_SIZE_OPTIONS, onRowClick, empty, footerRow, rowClassName }: Props<T>) {
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [dir, setDir] = useState<'asc' | 'desc'>('desc');
   const [page, setPage] = useState(0);
-  const [size, setSize] = useState(pageSize);
+  const [view, setView] = useState<ViewMode>('table');
+  const [size, setSize] = useState(pageSizes.includes(pageSize) ? pageSize : pageSizes[0] ?? DEFAULT_PAGE_SIZE);
 
   useEffect(() => setPage(0), [rows.length, size]);
 
@@ -57,15 +68,28 @@ export function DataTable<T>({ columns, rows, rowKey, pageSize = 10, pageSizes =
 
   return (
     <div>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] border-separate border-spacing-0 text-sm">
+      {rows.length > 0 && (
+        <div className="mb-2 flex justify-end">
+          <ViewSwitch value={view} onChange={setView} canBars />
+        </div>
+      )}
+      {rows.length > 0 && <TableTopBar total={sorted.length} page={cur + 1} size={size} onSize={setSize} sizes={pageSizes} />}
+      {view === 'cards' && rows.length > 0 && <CardsView columns={columns} rows={slice} rowKey={rowKey} onRowClick={onRowClick} />}
+      {view === 'bars' && rows.length > 0 && <BarsView columns={columns} rows={slice} rowKey={rowKey} />}
+      {view === 'heat' && rows.length > 0 && <HeatView columns={columns} rows={slice} rowKey={rowKey} onRowClick={onRowClick} />}
+      {view === 'share' && rows.length > 0 && <ShareView columns={columns} rows={slice} rowKey={rowKey} />}
+      {view === 'tiles' && rows.length > 0 && <TilesView columns={columns} rows={slice} rowKey={rowKey} onRowClick={onRowClick} />}
+      {view === 'list' && rows.length > 0 && <TimelineView columns={columns} rows={slice} rowKey={rowKey} onRowClick={onRowClick} />}
+      <div className={cn('overflow-x-auto rounded-xl border border-line/80 bg-panel', view !== 'table' && 'hidden')}>
+        <table className="clip-cells w-full border-separate border-spacing-0 text-[13px]" onMouseOver={clipTitle}>
           <thead>
             <tr>
               {columns.map((c) => (
                 <th
                   key={c.key}
                   scope="col"
-                  className={cn('sticky top-0 whitespace-nowrap border-b border-line bg-soft/70 px-4 py-3 text-xs font-semibold text-mute first:rounded-tl-xl last:rounded-tr-xl', align(c.align), c.className)}
+                  style={c.width ? { maxWidth: c.width } : undefined}
+                  className={cn('sticky top-0 whitespace-nowrap border-b-2 border-brand/25 bg-gradient-to-b from-soft to-soft/70 px-3 py-3 text-xs font-bold tracking-wide text-mute first:pl-4 last:pr-4', align(c.align), c.className)}
                 >
                   {c.sort ? (
                     <button onClick={() => toggle(c)} className={cn('inline-flex items-center gap-1 hover:text-ink', c.align === 'right' && 'flex-row-reverse')}>
@@ -82,10 +106,10 @@ export function DataTable<T>({ columns, rows, rowKey, pageSize = 10, pageSizes =
               <tr
                 key={rowKey(r)}
                 onClick={onRowClick ? () => onRowClick(r) : undefined}
-                className={cn('group transition-colors hover:bg-brand/[0.06]', onRowClick && 'cursor-pointer')}
+                className={cn('group transition-colors even:bg-soft/30 hover:bg-brand/[0.07] hover:[&>td:first-child]:shadow-[inset_3px_0_0_rgb(var(--brand))]', onRowClick && 'cursor-pointer', rowClassName?.(r))}
               >
                 {columns.map((c) => (
-                  <td key={c.key} className={cn('whitespace-nowrap border-b border-line/70 px-4 py-3 tnum', align(c.align), c.className)}>
+                  <td key={c.key} style={c.width ? { maxWidth: c.width } : undefined} className={cn('whitespace-nowrap border-b border-line/50 px-3 py-2.5 tnum first:pl-4 last:pr-4 group-last:border-b-0', align(c.align), c.className)}>
                     {c.cell(r)}
                   </td>
                 ))}
@@ -96,20 +120,7 @@ export function DataTable<T>({ columns, rows, rowKey, pageSize = 10, pageSizes =
         </table>
       </div>
       {rows.length === 0 && (empty ?? <EmptyState title="No records for these filters" hint="Widen the date range or pick another centre." />)}
-      {rows.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm text-mute">
-          <div className="flex items-center gap-2">
-            <span>{sizeLabel}</span>
-            <div className="w-24"><Select value={size} onChange={(e) => setSize(Number(e.target.value))} className="h-8 text-xs">{pageSizes.map((n) => <option key={n}>{n}</option>)}</Select></div>
-            <span className="tnum">{cur * size + 1}–{Math.min(sorted.length, cur * size + size)} of {sorted.length}</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <button aria-label="Previous page" disabled={cur === 0} onClick={() => setPage(cur - 1)} className="grid h-8 w-8 place-items-center rounded-lg border border-line hover:border-brand disabled:opacity-40"><ChevronLeft size={16} /></button>
-            <span className="px-2 tnum">Page {cur + 1} / {pages}</span>
-            <button aria-label="Next page" disabled={cur >= pages - 1} onClick={() => setPage(cur + 1)} className="grid h-8 w-8 place-items-center rounded-lg border border-line hover:border-brand disabled:opacity-40"><ChevronRight size={16} /></button>
-          </div>
-        </div>
-      )}
+      {rows.length > 0 && <PageBar total={sorted.length} page={cur + 1} size={size} onPage={(p) => setPage(p - 1)} sizes={pageSizes} />}
     </div>
   );
 }

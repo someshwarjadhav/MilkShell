@@ -245,6 +245,7 @@ const DpuSyncAsync: React.FC = () => {
               rows={rows}
               rowKey={(r) => r.id}
               pageSize={100}
+              minWidth={560}
               empty={
                 <p className="px-6 py-10 text-center text-sm text-mute">
                   {applied

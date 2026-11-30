@@ -1,13 +1,18 @@
 import type * as React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FileSpreadsheet, ListChecks } from "lucide-react";
+import { CheckCircle2, Clock, FileSpreadsheet, ListChecks, Building2 } from "lucide-react";
 import { Card, CardHeader } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
 import { Badge } from "../../components/ui/Badge";
 import { Pager } from "../../components/ui/Pager";
-import { Select } from "../../components/ui/Fields";
-import { EmptyState } from "../../components/EmptyState";
-import { ErrorBlock, LoadingBlock } from "../../components/Widget";
+import { ResultPerPage } from "../../components/ui/ResultPerPage";
+import { DEFAULT_PAGE_SIZE } from "../../lib/global";
+import { Segmented } from "../../components/ui/Fields";
+import { StatCard } from "../../components/ui/StatCard";
+import { EmptyState } from "../../components/ui/EmptyState";
+import { ErrorBlock } from "../../components/Widget";
+import { MilkLoader } from "../../components/MilkLoader";
+import { useSmoothLoading } from "../../hooks/useSmoothLoading";
 import { CardTitle, ReportPage, Reveal } from "../../components/ReportKit";
 import { useToast } from "../../context/ToastContext";
 import { GLOBALS } from "../../lib/global";
@@ -15,8 +20,8 @@ import { getSession } from "../../services/session";
 import { ApiError } from "../../services/http/errors";
 import { MILK_TYPES, getRateStatus, type RateStatusRow } from "../../services/master/rate.api";
 import { exportRateStatus } from "../../services/master/rate.excel";
+import { clipTitle } from '../../lib/clipTitle';
 
-const SIZES = [10, 25, 50, 100, 500];
 const GOOD = /^(1|true|active|done|success|sync|synced|downloaded)/i;
 const WAIT = /^(0|pending|waiting|queued)/i;
 
@@ -39,8 +44,9 @@ const RateStatus: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
-  const [size, setSize] = useState(100);
+  const [size, setSize] = useState(DEFAULT_PAGE_SIZE);
   const [page, setPage] = useState(1);
+  const showLoader = useSmoothLoading(loading);
 
   const sess = getSession();
   const mccid = sess?.mccLoginId || GLOBALS.mccLoginId || sess?.mccId || GLOBALS.mccid || "";
@@ -80,7 +86,7 @@ const RateStatus: React.FC = () => {
   }, [rows, type, toast]);
 
   return (
-    <ReportPage title="Rate Status">
+    <ReportPage title="Rate Status" subtitle="Which rate chart each centre has downloaded, by milk type.">
       <Reveal delay={0.05}>
         <Card>
           <CardHeader
@@ -92,57 +98,35 @@ const RateStatus: React.FC = () => {
             }
           />
           <div className="space-y-4 px-5 pb-5 pt-3 sm:px-6 sm:pb-6 sm:pt-4">
-            <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
-              <p className="text-sm">
-                <span className="font-bold">Record Count:</span>{" "}
-                <span className="tnum">{from} - {to} of {total}</span>
-              </p>
-              {total > 0 && (
-                <div className="flex items-center gap-2">
-                  <Badge tone="ok" dot>{done} downloaded</Badge>
-                  <Badge tone="warn" dot>{pending} pending</Badge>
-                </div>
-              )}
-              <label className="flex items-center gap-3 text-sm font-bold">
-                Result per page:
-                <div className="w-28 font-normal">
-                  <Select
-                    value={size}
-                    onChange={(e) => {
-                      setSize(Number(e.target.value));
-                      setPage(1);
-                    }}
-                  >
-                    {SIZES.map((n) => (
-                      <option key={n} value={n}>{n}</option>
-                    ))}
-                  </Select>
-                </div>
-              </label>
-              <div className="flex flex-wrap items-center gap-6 sm:ml-auto" role="radiogroup" aria-label="Milk type">
-                {MILK_TYPES.map((m) => (
-                  <label key={m.code} className="flex cursor-pointer items-center gap-2 text-sm font-semibold">
-                    <input
-                      type="radio"
-                      name="rate-status-milk"
-                      className="h-4 w-4 accent-brand"
-                      checked={type === m.code}
-                      onChange={() => setType(m.code)}
-                    />
-                    {m.label}
-                  </label>
-                ))}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
+              <StatCard compact tone="text-brand" label="Centres" icon={<Building2 />} value={total} loading={loading} hint="With a rate for this milk type" />
+              <StatCard compact tone="text-ok" label="Downloaded" icon={<CheckCircle2 />} value={done} loading={loading} hint="Rate reached the machine" />
+              <StatCard compact tone="text-warn" label="Pending" icon={<Clock />} value={pending} loading={loading} hint="Waiting to be downloaded" />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <Segmented
+                value={type}
+                onChange={(v) => setType(v)}
+                options={MILK_TYPES.map((m) => ({ value: m.code, label: m.label }))}
+              />
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                <p className="tnum text-sm text-mute"><span className="font-bold text-ink">Record Count:</span> {from} - {to} of {total}</p>
+                {total > 0 && <ResultPerPage size={size} onSize={(n) => { setSize(n); setPage(1); }} />}
               </div>
             </div>
 
             {error && <ErrorBlock compact message={error} onRetry={() => setTick((t) => t + 1)} busy={loading} />}
 
+            {showLoader ? (
+              <MilkLoader label="Loading rate status…" />
+            ) : (
             <div className="overflow-x-auto rounded-xl border border-line">
-              <table className="w-full min-w-[56rem] text-sm">
-                <thead className="bg-soft text-left">
+              <table className="clip-cells w-full text-[13px]" onMouseOver={clipTitle}>
+                <thead className="bg-soft/70 text-left text-xs text-mute">
                   <tr>
                     {COLUMNS.map(([k, label]) => (
-                      <th key={k} className="whitespace-nowrap px-3 py-2.5 font-bold">{label}</th>
+                      <th key={k} className="whitespace-nowrap px-3 py-3 font-semibold">{label}</th>
                     ))}
                   </tr>
                 </thead>
@@ -168,11 +152,11 @@ const RateStatus: React.FC = () => {
                   ))}
                 </tbody>
               </table>
-              {loading && <LoadingBlock height="h-24" label="Loading rate status…" />}
               {!loading && !error && !rows.length && (
                 <EmptyState title="No rate status" hint="No centre has a rate for this milk type yet." />
               )}
             </div>
+            )}
 
             {total > 0 && <Pager total={total} page={current} size={size} onPage={setPage} />}
           </div>

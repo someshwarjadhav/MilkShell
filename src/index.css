@@ -11,7 +11,11 @@
   --ink: 14 42 58;
   --mute: 98 125 140;
   --brand: 20 150 155;
+  --brand-ink: 255 255 255;
   --deep: 14 42 58;
+  --deep-ink: 207 231 238;
+  --glow: 56 190 195;
+  --mix: 52 150 108;
   --cream: 250 236 190;
   --cow: 214 140 30;
   --buffalo: 86 104 184;
@@ -29,7 +33,11 @@
   --ink: 226 238 244;
   --mute: 134 164 178;
   --brand: 56 190 195;
+  --brand-ink: 6 34 42;
   --deep: 6 16 22;
+  --deep-ink: 207 231 238;
+  --glow: 56 190 195;
+  --mix: 84 190 142;
   --cream: 250 236 190;
   --cow: 238 170 70;
   --buffalo: 130 150 230;
@@ -72,6 +80,25 @@
   .dd-scroll::-webkit-scrollbar-thumb { background: rgb(var(--mute) / 0.4); border-radius: 9999px; }
   .dd-scroll::-webkit-scrollbar-thumb:hover { background: rgb(var(--mute) / 0.65); }
 
+  /* ---- ported from SmartX (same classes, MilkShell colours) ---- */
+  .surface-hero { background: linear-gradient(135deg, rgb(var(--deep) / .82) 0%, rgb(var(--brand) / .7) 100%); }
+  .safe-top { padding-top: env(safe-area-inset-top, 0px); }
+  .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .grid-dots { background-image: radial-gradient(rgb(255 255 255 / .1) 1px, transparent 1px); background-size: 22px 22px; }
+  .thin-scrollbar { scrollbar-width: auto; scrollbar-color: auto; }
+  .thin-scrollbar::-webkit-scrollbar { width: 8px; height: 8px; }
+  .thin-scrollbar::-webkit-scrollbar-track { background: transparent; }
+  .thin-scrollbar::-webkit-scrollbar-thumb { background: rgb(255 255 255 / .28); border-radius: 9999px; }
+  .thin-scrollbar::-webkit-scrollbar-thumb:hover { background: rgb(255 255 255 / .5); }
+  @supports not selector(::-webkit-scrollbar) { .thin-scrollbar { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .3) transparent; } }
+  .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; width: 0; height: 0; }
+  .scroll-x { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  /* Report tables: names keep a fixed width and a long value ends with "..." instead of stretching the table */
+  .clip-cells td, .clip-cells th { max-width: var(--cell-max, 15rem); overflow: hidden; text-overflow: ellipsis; }
+  .clip-cells td:focus-within { overflow: visible; }
+  .clip-cells td .truncate { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 }
 
 @keyframes wave { to { transform: translateX(-90px); } }
@@ -102,4 +129,33 @@
   table { page-break-inside: auto; }
   tr { page-break-inside: avoid; page-break-after: auto; }
   @page { margin: 14mm; }
+}
+
+/* ---- SmartX tanker + loader animations (same behaviour, theme colours come from the variables above) ---- */
+.tk-wave-a { animation: wave 3.2s linear infinite; }
+.tk-wave-b { animation: wave 5.4s linear infinite reverse; }
+@keyframes tk-spin { to { transform: rotate(360deg); } }
+.tk-spin { transform-box: fill-box; transform-origin: center; }
+[data-moving="1"] .tk-spin { animation: tk-spin .5s linear infinite; }
+@keyframes tk-drip { 0% { transform: translateY(0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(40px); opacity: 0; } }
+.tk-drip { animation: tk-drip .9s ease-in infinite; }
+@keyframes tk-road { to { stroke-dashoffset: -36; } }
+[data-moving="1"] .tk-road { animation: tk-road .5s linear infinite; }
+.tk-stream { opacity: 0; stroke-dasharray: 5 5; }
+[data-filling="1"] .tk-stream { opacity: 1; animation: tk-road .35s linear infinite; }
+@keyframes tl-spin { to { transform: rotate(360deg); } }
+@keyframes tl-halo { 0%, 100% { transform: scale(.85); opacity: .6; } 50% { transform: scale(1.1); opacity: 1; } }
+@keyframes tl-drop { 0%, 100% { transform: translateY(1px) scale(.94); } 50% { transform: translateY(-2px) scale(1.06); } }
+@keyframes tl-bar { 0% { transform: translateX(-100%); } 100% { transform: translateX(200%); } }
+@keyframes tl-hint { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes tl-card { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.tl-ring { transform-origin: 32px 32px; animation: tl-spin .7s linear infinite; }
+.tl-ring-2 { transform-origin: 32px 32px; animation: tl-spin 1.1s linear infinite reverse; }
+.tl-halo { animation: tl-halo 1.2s ease-in-out infinite; }
+.tl-drop { animation: tl-drop .9s ease-in-out infinite; }
+.tl-bar { animation: tl-bar .9s ease-in-out infinite; }
+.tl-hint { animation: tl-hint .45s ease-out both; }
+.tl-card { animation: tl-card .15s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .tl-ring, .tl-ring-2, .tl-halo, .tl-drop, .tl-bar, .tl-hint, .tl-card { animation: none; }
 }

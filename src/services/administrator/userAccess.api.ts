@@ -2,9 +2,11 @@ import { BASE_URL } from "../config";
 import { getSession } from "../session";
 import { ApiError } from "../http/errors";
 import { gatewayText, parseGatewayText } from "../http/client";
-import { sendPath } from "../account/voucher.http";
-import { getMenu } from "../menu/menu.api.ts";
-import { asFlag } from "../report/report.api.ts";
+import { dpuSaveAttempts } from "../http/dpu";
+import { encryptXorPayload } from "../../lib/crypto";
+import { DPU } from "../http/dpuEndpoints";
+import { getMenu } from "../menu/menu.api";
+import { asFlag } from "../report/report.api";
 import {
   isObj,
   norm,
@@ -18,7 +20,7 @@ import {
 const HOST = BASE_URL || "https://smartx.shivinfotech.co.in";
 const GET_USER_URL = `${HOST}/home/getuser`;
 
-const ADD_USER_ACCESS_PATH = "/dairy/dairy/addUserAccess";
+const ADD_USER_ACCESS_PATH = DPU.addUserAccess;
 
 export interface AccessUser {
   id: string;
@@ -69,7 +71,7 @@ export function parseUsers(json: unknown): AccessUser[] {
       pickLike(row, ["name"], ["file", "path", "image"]);
     out.push({ id, name, email, label: labelOf(name, email) || `User ${id}` });
   }
-  return out.sort((a, b) => a.label.localeCompare(b.label));
+  return out;
 }
 
 export async function getUser(): Promise<AccessUser[]> {
@@ -160,12 +162,12 @@ export function buildAccessFormData(
     m.forms
       .filter((f) => f.checked)
       .map((f) => ({
-        UserID: userId,
+        UserID: asNum(userId),
         ModuleID: asNum(m.moduleId),
         FormID: asNum(f.formId),
-        IsActive: 1,
+        IsActive: true,
         CreatedDateTime: stamp,
-        CreatedBy: userId,
+        CreatedBy: asNum(userId),
       })),
   );
   const fd = new FormData();
@@ -208,22 +210,56 @@ function assertSaved(text: string) {
 }
 
 export async function postData(formData: FormData): Promise<void> {
-  console.info(
-    "[UserAccess] addUserAccess -> POST",
-    ADD_USER_ACCESS_PATH,
-    "rows:",
-    (() => {
-      try {
-        return (JSON.parse(String(formData.get("data"))) as unknown[]).length;
-      } catch {
-        return "?";
-      }
-    })(),
+  let rows: unknown[] = [];
+  try {
+    rows = JSON.parse(String(formData.get("data"))) as unknown[];
+  } catch {
+    rows = [];
+  }
+  const userid = String(formData.get("userid") ?? "");
+  const idNum = asNum(userid);
+
+  rows = rows.map((r) =>
+    isObj(r)
+      ? {
+          ...r,
+          UserID: asNum(String(r.UserID ?? userid)),
+          CreatedBy: asNum(String(r.CreatedBy ?? userid)),
+
+          IsActive:
+            r.IsActive === 1 ||
+            r.IsActive === "1" ||
+            r.IsActive === true ||
+            r.IsActive === undefined,
+        }
+      : r,
   );
-  const text = await sendPath(ADD_USER_ACCESS_PATH, () => ({
-    method: "POST",
-    body: formData,
-  }));
-  console.info("[UserAccess] addUserAccess reply <-", text.slice(0, 200));
+  const json = JSON.stringify(rows);
+  const xor = encryptXorPayload(rows);
+  const path = ADD_USER_ACCESS_PATH;
+  const text = await dpuSaveAttempts(
+    "addUserAccess",
+    [
+      {
+        label: "json-text-userid-text",
+        path,
+        body: { UserId: userid, Data: json },
+      },
+      { label: "json-text", path, body: { UserId: idNum, Data: json } },
+      { label: "xor-text", path, body: { UserId: idNum, Data: xor } },
+      {
+        label: "xor-text-userid-text",
+        path,
+        body: { UserId: userid, Data: xor },
+      },
+      {
+        label: "xor-payload",
+        path,
+        body: { payload: xor, UserId: idNum, Data: xor },
+      },
+    ],
+    "POST",
+    /decrypt|invalid|base-?64|could not be (parsed|read)/i,
+  );
   assertSaved(text);
 }

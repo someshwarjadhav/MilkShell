@@ -5,13 +5,13 @@ import { Card, CardHeader } from "./ui/Card";
 import { Button } from "./ui/Button";
 import { Field, Select } from "./ui/Fields";
 import { PageBar } from "./ui/PageBar";
-import { EmptyState } from "./EmptyState";
+import { EmptyState } from "./ui/EmptyState";
 import { ErrorBlock } from "./Widget";
 import { MilkLoader } from './MilkLoader';
 import { CardTitle, ReportBar, ReportPage } from "./ReportKit";
 import { useCenters } from "../hooks/useSessionData";
 import { vlccOption } from "../services/vlcc/names";
-import { exportExcel, type ExportCol } from "../lib/export";
+import { exportExcel, type ExportCol } from "../lib/portalExport";
 import { ekoNorm, ekoText, ekoValue, type EkoField, type EkoRow } from "../services/report/ekoShared";
 import { clipTitle } from '../lib/clipTitle';
 
@@ -73,7 +73,7 @@ export default function EkoDataReport({ title, subtitle, icon: Icon, fields, loa
   const exportReport = async () => {
     if (!rows.length) return;
     const cols: ExportCol<EkoRow>[] = columns.map((c) => ({ header: c.label, value: (r) => c.get(r) }));
-    await exportExcel(`${title} - ${vlccOption(loaded)}`, cols, rows);
+    await exportExcel(`${title} - ${vlccOption(loaded)}`, cols, rows, { total: false });
   };
 
   const pages = Math.max(1, Math.ceil(rows.length / size));

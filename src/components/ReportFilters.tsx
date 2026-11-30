@@ -5,7 +5,7 @@ import { Field, Select } from './ui/Fields';
 import { Button } from './ui/Button';
 import { cn } from '../lib/cn';
 import { GLOBALLABELS } from '../lib/global';
-import { setSelectedMcc, useCentreOptions, useMccOptions, useSelectedMcc, type CentreOption, type MccOption } from '../hooks/useCentres';
+import { setSelectedMcc, useCentreOptions, useMccOptions, useSelectedMcc } from '../hooks/useCentres';
 
 export const PlantMccField: React.FC<{ className?: string }> = ({ className }) => {
   const options = useMccOptions();
@@ -21,17 +21,19 @@ export const PlantMccField: React.FC<{ className?: string }> = ({ className }) =
   );
 };
 
-/** Plant / MCC dropdown driven by the page's own scope (usePlantScope): "All" plus every route */
-export const ScopedPlantField: React.FC<{
-  className?: string;
-  options: MccOption[];
+/**
+ * "Plant/MCC Name" dropdown driven by usePlantScope (plants from the API). Same look as the other filters of the operations pages.
+ */
+export const PlantSelectField: React.FC<{
   value: string;
-  onChange: (id: string) => void;
-}> = ({ className, options, value, onChange }) => (
+  onChange: (plant: string) => void;
+  options: { value: string; label: string }[];
+  className?: string;
+}> = ({ value, onChange, options, className }) => (
   <Field label={GLOBALLABELS.plantMcc} className={className}>
     <Select value={value} onChange={(e) => onChange(e.target.value)}>
       {options.map((o) => (
-        <option key={o.id} value={o.id}>{o.label}</option>
+        <option key={o.value} value={o.value}>{o.label}</option>
       ))}
     </Select>
   </Field>
@@ -43,11 +45,8 @@ export const CentreField: React.FC<{
   label?: string;
   className?: string;
   allValue?: string;
-  /** centres to list instead of the global MCC's (a page with its own plant scope) */
-  centres?: CentreOption[];
-}> = ({ value, onChange, label = GLOBALLABELS.vlcName, className, allValue, centres }) => {
-  const globalOptions = useCentreOptions();
-  const options = centres ?? globalOptions;
+}> = ({ value, onChange, label = GLOBALLABELS.vlcName, className, allValue }) => {
+  const options = useCentreOptions();
   const known = options.some((o) => o.id === value) || (allValue !== undefined && value === allValue);
 
   useEffect(() => {
@@ -74,7 +73,7 @@ export const SubmitButton: React.FC<{
   label?: string;
 }> = ({ onClick, loading, disabled, className, label = 'Submit' }) => (
   <div className={cn('flex items-end', className)}>
-    <Button className="w-full" icon={<Search size={16} />} loading={loading} disabled={disabled} onClick={onClick}>
+    <Button size="lg" className="h-11 w-full bg-gradient-to-r from-brand to-glow" icon={<Search size={16} />} loading={loading} disabled={disabled} onClick={onClick}>
       {label}
     </Button>
   </div>

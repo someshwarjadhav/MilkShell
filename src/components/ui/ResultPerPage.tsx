@@ -1,16 +1,15 @@
 import type * as React from "react";
 import { Select } from "./Fields";
 import { cn } from "../../lib/cn";
-/** same sizes as every other MilkShell table */
-const SIZES = [10, 25, 50, 100, 250];
+import { PAGE_SIZE_OPTIONS } from "../../lib/global";
 
-/** "Result per page" - the page-size picker that sits at the TOP of a table (same as SmartX). */
-export const ResultPerPage: React.FC<{ size: number; onSize: (n: number) => void; className?: string }> = ({ size, onSize, className }) => (
+/** "Result per page: 100 / 200 / 300" - the page-size picker that sits at the TOP of every table, like the STIPL portal. */
+export const ResultPerPage: React.FC<{ size: number; onSize: (n: number) => void; sizes?: number[]; className?: string }> = ({ size, onSize, sizes = PAGE_SIZE_OPTIONS, className }) => (
   <label className={cn("flex items-center gap-2 text-sm", className)}>
     <span className="whitespace-nowrap font-bold">Result per page:</span>
     <div className="w-24">
       <Select value={String(size)} onChange={(e) => onSize(Number(e.target.value))} className="h-9">
-        {SIZES.map((n) => (
+        {sizes.map((n) => (
           <option key={n} value={n}>
             {n}
           </option>
@@ -21,7 +20,7 @@ export const ResultPerPage: React.FC<{ size: number; onSize: (n: number) => void
 );
 
 /** Slim bar above a table: Record Count (from - to of total) + Result per page. */
-export const TableTopBar: React.FC<{ total: number; page: number; size: number; onSize: (n: number) => void }> = ({ total, page, size, onSize }) => {
+export const TableTopBar: React.FC<{ total: number; page: number; size: number; onSize: (n: number) => void; sizes?: number[] }> = ({ total, page, size, onSize, sizes }) => {
   const from = total === 0 ? 0 : (page - 1) * size + 1;
   const to = Math.min(total, page * size);
   return (
@@ -29,7 +28,7 @@ export const TableTopBar: React.FC<{ total: number; page: number; size: number; 
       <p className="tnum text-sm text-mute">
         <span className="font-bold text-ink">Record Count:</span> {from} - {to} of {total}
       </p>
-      <ResultPerPage size={size} onSize={onSize} />
+      <ResultPerPage size={size} onSize={onSize} sizes={sizes} />
     </div>
   );
 };

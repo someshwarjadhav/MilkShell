@@ -1,1 +1,3 @@
-export const cn = (...v: Array<string | false | null | undefined>) => v.filter(Boolean).join(' ');
+export function cn(...parts: Array<string | false | null | undefined>): string {
+  return parts.filter(Boolean).join(' ');
+}

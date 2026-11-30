@@ -1,11 +1,13 @@
+import { validateDateRange } from "../../lib/dateRange";
 import type * as React from "react";
 import { useRef, useState } from "react";
 import { Search, UserRound } from "lucide-react";
 import { Card, CardHeader } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
-import { Field, Input } from "../../components/ui/Fields";
+import { Field } from "../../components/ui/Fields";
+import { PastDateInput } from "../../components/ui/PastDateInput";
 import { ReportPager } from "../../components/ui/ReportPager";
-import { EmptyState } from "../../components/EmptyState";
+import { EmptyState } from "../../components/ui/EmptyState";
 import { MilkLoader } from "../../components/MilkLoader";
 import { CardTitle, ReportBar, ReportPage, Reveal, type ExportKind } from "../../components/ReportKit";
 import { CentreField } from "../../components/ReportFilters";
@@ -13,18 +15,25 @@ import { ErrorBlock } from "../../components/Widget";
 import { useToast } from "../../context/ToastContext";
 import { useCentreOptions } from "../../hooks/useCentres";
 import { DEFAULT_PAGE_SIZE, GLOBALLABELS } from "../../lib/global";
-import { farmerCode, todayISO } from "../../lib/format";
+import { todayISO, dmy } from "../../lib/format";
 import { cn } from "../../lib/cn";
-import { exportCSV, exportExcel, exportPDF, type ExportCol } from "../../lib/export";
+import {
+  BILL_CELL,
+  BILL_HEAD,
+  BillSheet,
+  BillSignatures,
+  BillSummary,
+  BillTable,
+} from "../../components/billing/BillSheet";
+import { exportCSV, exportExcel, type ExportCol } from "../../lib/portalExport";
+import { printCattleFeedBills } from "../../lib/cattleFeedBillPrint";
+import { getSession } from "../../services/session";
 import { getFarmerBills, type CfBill } from "../../services/billing/cattleFeed.api";
 
 type Status = "idle" | "loading" | "ready" | "error";
 
-const dmy = (s: string) => s.split("-").reverse().join("-");
 const n = (v: number) => (v === 0 ? "-" : String(Math.round(v * 100) / 100));
 const amt = (v: number) => String(Math.round(v * 100) / 100);
-const HEAD = "border border-line bg-soft px-3 py-2 font-bold";
-const CELL = "border border-line px-3 py-2";
 
 interface FlatRow {
   farmer: string;
@@ -51,7 +60,7 @@ const COLS: Array<ExportCol<FlatRow>> = [
 ];
 
 const flatten = (bills: CfBill[]): FlatRow[] =>
-  bills.flatMap((b) => b.lines.map((l) => ({ farmer: `${farmerCode(b.farmerId)} ${b.farmerName}`.trim(), ...l })));
+  bills.flatMap((b) => b.lines.map((l) => ({ farmer: `${b.farmerId} ${b.farmerName}`.trim(), ...l })));
 
 const CattleFeedFarmerBill: React.FC = () => {
   const toast = useToast();
@@ -70,8 +79,8 @@ const CattleFeedFarmerBill: React.FC = () => {
 
   const submit = async () => {
     if (!vlc) return toast("Select a VLC", "warn");
-    if (!from || !to) return toast("Select the From Date and To Date", "warn");
-    if (from > to) return toast("From Date cannot be after To Date", "warn");
+    const rangeError = validateDateRange(from, to);
+    if (rangeError) return toast(rangeError, "warn");
     const mine = ++ticket.current;
     setStatus("loading");
     setError("");
@@ -109,20 +118,17 @@ const CattleFeedFarmerBill: React.FC = () => {
       exportExcel(name, COLS, rows);
       toast("XLS file downloaded");
     } else {
-      const sale = bills.reduce((a, b) => a + b.totalSale, 0);
-      const receipt = bills.reduce((a, b) => a + b.totalReceipt, 0);
-      exportPDF(name, COLS, rows, {
-        subtitle: `CattleFeed Farmer Bill · ${range}`,
-        meta: [["VLC", centres.find((c) => c.id === applied.vlc)?.label ?? applied.vlc]],
-        summary: [
-          { label: "Farmers", value: String(total) },
-          { label: "Total Sale", value: amt(sale) },
-          { label: "Total Receipt", value: amt(receipt) },
-          { label: "Balance", value: amt(bills.reduce((a, b) => a + b.closing, 0)), tone: "ok" },
-        ],
-        landscape: true,
-      });
-      toast("Print dialog opened — choose Save as PDF to download");
+      // Print / PDF: same A4 bill format as the Farmer Bill (choose "Save as PDF" in the print dialog for a PDF)
+      const label = centres.find((c) => c.id === applied.vlc)?.label ?? applied.vlc;
+      const info = {
+        dairy: getSession()?.mccName || "Dhara Dairy",
+        villageId: applied.vlc,
+        villageName: label.split(" | ")[0] || label,
+        from: dmy(applied.from),
+        to: dmy(applied.to),
+      };
+      if (printCattleFeedBills(bills, info, range, name)) toast("Print dialog opened");
+      else toast("Allow pop-ups to print the bill", "warn");
     }
   };
 
@@ -134,10 +140,10 @@ const CattleFeedFarmerBill: React.FC = () => {
           <div className="grid gap-x-4 gap-y-3 px-5 pb-5 pt-3 sm:grid-cols-2 sm:px-6 sm:pb-6 lg:grid-cols-[minmax(0,2fr)_1fr_1fr_auto]">
             <CentreField value={vlc} onChange={setVlc} label={GLOBALLABELS.vlcName} className="sm:col-span-2 lg:col-span-1" />
             <Field label={GLOBALLABELS.fromDate}>
-              <Input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
+              <PastDateInput type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
             </Field>
             <Field label={GLOBALLABELS.toDate}>
-              <Input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
+              <PastDateInput type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
             </Field>
             <div className="flex items-end sm:col-span-2 lg:col-span-1">
               <Button className="w-full" icon={<Search size={16} />} loading={status === "loading"} disabled={!vlc} onClick={() => void submit()}>
@@ -152,8 +158,9 @@ const CattleFeedFarmerBill: React.FC = () => {
         <Card>
           <ReportBar
             count={total}
+            pager={{ page: current, size: pageSize, onSize: (n) => { setPageSize(n); setPage(1); } }}
             disabled={!ready}
-            kinds={["xls", "pdf", "csv"]}
+            kinds={["xls", "pdf", "print", "csv"]}
             onExport={run}
           />
 
@@ -169,51 +176,46 @@ const CattleFeedFarmerBill: React.FC = () => {
           {ready && (
             <div className="space-y-4 p-4 sm:p-6">
               {shown.map((b) => (
-                <article key={b.farmerId} className="overflow-hidden rounded-2xl border border-line bg-panel">
-                  <h3 className="pt-4 text-center text-sm font-bold">FARMER BILL</h3>
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-4 py-3 text-sm">
-                    <p>
-                      <span className="font-bold">Farmer:</span> {farmerCode(b.farmerId)} {b.farmerName}
-                    </p>
-                    <p>
-                      <span className="font-bold">Date:</span> <span className="tnum">{range}</span>
-                    </p>
-                  </div>
-                  <div className="overflow-x-auto px-3">
-                    <table className="w-full min-w-[700px] border-collapse text-[13px] tnum">
-                      <thead>
-                        <tr>
-                          <th className={cn(HEAD, "text-center")}>Date</th>
-                          <th className={cn(HEAD, "text-center")}>Particulars</th>
-                          {["Qty", "Rate", "Sale", "Receipt"].map((h) => (
-                            <th key={h} className={cn(HEAD, "text-center")}>{h}</th>
-                          ))}
-                          <th className={cn(HEAD, "text-center")}>Payment Mode</th>
-                          <th className={cn(HEAD, "text-center")}>Balance</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {b.lines.map((l, i) => (
-                          <tr key={i}>
-                            <td className={CELL}>{l.date}</td>
-                            <td className={CELL}>{l.particulars}</td>
-                            <td className={cn(CELL, "text-center")}>{n(l.qty)}</td>
-                            <td className={cn(CELL, "text-center")}>{n(l.rate)}</td>
-                            <td className={cn(CELL, "text-center")}>{n(l.sale)}</td>
-                            <td className={cn(CELL, "text-center")}>{n(l.receipt)}</td>
-                            <td className={cn(CELL, "text-right")}>{l.mode}</td>
-                            <td className={cn(CELL, "text-right font-bold")}>{amt(l.balance)}</td>
-                          </tr>
+                <BillSheet
+                  key={b.farmerId}
+                  nameLabel="Farmer Name"
+                  name={`${b.farmerId} ${b.farmerName}`.trim()}
+                  range={range}
+                >
+                  <BillTable>
+                    <thead>
+                      <tr>
+                        {["Date", "Particulars", "Qty", "Rate", "Sale", "Receipt", "Payment Mode", "Balance"].map((h) => (
+                          <th key={h} className={BILL_HEAD}>{h}</th>
                         ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="flex flex-wrap justify-between gap-x-6 gap-y-1 px-4 py-4 text-sm">
-                    <p><span className="font-bold">Total Sale:</span> {amt(b.totalSale)}</p>
-                    <p><span className="font-bold">Total Receipt:</span> {amt(b.totalReceipt)}</p>
-                    <p><span className="font-bold">Closing Balance:</span> {amt(b.closing)}</p>
-                  </div>
-                </article>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {b.lines.map((l, i) => (
+                        <tr key={i}>
+                          <td className={BILL_CELL}>{l.date}</td>
+                          <td className={BILL_CELL}>{l.particulars}</td>
+                          <td className={BILL_CELL}>{n(l.qty)}</td>
+                          <td className={BILL_CELL}>{n(l.rate)}</td>
+                          <td className={BILL_CELL}>{n(l.sale)}</td>
+                          <td className={BILL_CELL}>{n(l.receipt)}</td>
+                          <td className={BILL_CELL}>{l.mode}</td>
+                          <td className={cn(BILL_CELL, "font-bold")}>{amt(l.balance)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </BillTable>
+                  <BillSummary
+                    rows={[
+                      [
+                        { label: "Total Sale", value: amt(b.totalSale) },
+                        { label: "Total Receipt", value: amt(b.totalReceipt) },
+                        { label: "Closing Balance", value: amt(b.closing), strong: true },
+                      ],
+                    ]}
+                  />
+                  <BillSignatures />
+                </BillSheet>
               ))}
             </div>
           )}
@@ -223,10 +225,6 @@ const CattleFeedFarmerBill: React.FC = () => {
               page={current}
               size={pageSize}
               onPage={setPage}
-              onSize={(n) => {
-                setPageSize(n);
-                setPage(1);
-              }}
             />
           )}
         </Card>

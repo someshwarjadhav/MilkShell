@@ -7,13 +7,14 @@ import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { PageHeader } from '../components/ui/PageHeader';
 import { KindChip } from '../components/KindChip';
-import { LoadingBlock, Notice } from '../components/Widget';
+import { Notice } from '../components/Widget';
+import { MilkLoader } from '../components/MilkLoader';
 import { nf, todayISO } from '../lib/format';
 import { isoFromTrdate } from '../services/utils/date';
 import { sampleStamp } from '../services/farmer/farmerBook';
-import { isLoadingQ, useSamples } from '../hooks/useSmartxData';
+import { isLoadingQ, useSamples } from '../hooks/useMilkData';
 import { getSession } from '../services/session';
-import { vlccCode, vlccTitle } from '../services/vlcc/names';
+import { vlccTitle } from '../services/vlcc/names';
 import { refetchAll } from '../hooks/useQuery';
 import { type Kind } from '../services/utils/milk';
 
@@ -42,13 +43,13 @@ const Centers: React.FC = () => {
     <div className="space-y-6">
       <PageHeader title="Centres" subtitle="Your village collection points (VLCs), with what each received today." actions={<Button variant="outline" icon={<RefreshCw size={16} />} loading={q.fetching} onClick={refetchAll}>Refresh</Button>} />
       <Notice q={q} />
-      {loading ? <LoadingBlock height="h-48" q={q} /> : (
+      {loading ? <MilkLoader label="Loading centres…" /> : (
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {centres.map((c, i) => (
             <motion.div key={c.id} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }}>
               <Card className="h-full p-5">
                 <div className="flex items-start justify-between gap-3">
-                  <div><h3 className="text-lg font-bold">{vlccTitle(c.id, c.village)}</h3><p className="mt-0.5 flex items-center gap-1 text-sm text-mute"><MapPin size={13} />VLC {vlccCode(c.id)}</p></div>
+                  <div><h3 className="text-lg font-bold">{vlccTitle(c.id, c.village)}</h3><p className="mt-0.5 flex items-center gap-1 text-sm text-mute"><MapPin size={13} />VLC {c.id}</p></div>
                   <Badge tone={c.samples > 0 ? 'ok' : 'neutral'} dot>{c.samples > 0 ? 'Receiving' : 'No milk yet'}</Badge>
                 </div>
                 <div className="mt-5 grid grid-cols-3 gap-3 text-center">

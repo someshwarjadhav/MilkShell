@@ -1,6 +1,12 @@
-import { clearRequestMemo, listOf, parseGatewayText } from "../http/client";
+import {
+  clearRequestMemo,
+  gatewayText,
+  listOf,
+  parseGatewayText,
+} from "../http/client";
 import {
   dpuGet,
+  dpuUrl,
   dpuReadAttempts,
   dpuSaveAttempts,
   type SaveAttempt,
@@ -10,18 +16,9 @@ import { encryptXorPayload } from "../../lib/crypto";
 import { isObj, pickLike, rowsFrom } from "../utils/loose";
 import { pickLoose } from "../farmer/farmerBook";
 import type { RawLoose } from "../types/raw";
-import type { FarmerInput } from "./farmerMaster.rules.ts";
-import { sendPath } from "../account/voucher.http";
+import type { FarmerInput } from "./farmerMaster.rules";
+import { DPU } from "../http/dpuEndpoints";
 
-// DPU API: https://dpu.shivinfotech.co.in/api/Login/<endpoint>
-//   POST   FarmerMaster          list of farmers of the given villages
-//   GET    FarmerCollectionDpu   highest farmer code of a village (next code = max + 1)
-//   GET    GetFarmer             one farmer (edit form)
-//   POST   FarmerSave            add / update one farmer
-//   POST   FarmerExcelSave       import many farmers
-//   PUT    updateFarmerStatus    Active / Inactive
-//   DELETE DeleteFarmer          delete one farmer
-// Every POST / PUT / DELETE body is { "payload": "<XOR + base64>" } (see the Swagger example { "payload": "string" }).
 export const FARMER_LIST_PATH = "/Login/FarmerMaster";
 export const FARMER_MAXID_PATH = "/Login/FarmerCollectionDpu";
 export const FARMER_GET_PATH = "/Login/GetFarmer";
@@ -36,10 +33,6 @@ const cap = (k: string) => k.charAt(0).toUpperCase() + k.slice(1);
 const pascal = <T extends Record<string, unknown>>(o: T) =>
   Object.fromEntries(Object.entries(o).map(([k, v]) => [cap(k), v]));
 
-/**
- * The DPU API answers { Success, Message: "<text>" } and puts a list (or a single row, or a number) inside Message
- * as JSON text. This opens that text; anything else is returned unchanged.
- */
 export function unwrapReply(reply: unknown): unknown {
   if (!isObj(reply)) return reply;
   for (const k of ["Message", "message", "Data", "data"]) {
@@ -59,9 +52,9 @@ export function unwrapReply(reply: unknown): unknown {
 
 export interface MasterRecord extends FarmerInput {
   key: string;
-  /** Verify flag sent by the server (true / false). null = the server did not send one. */
+
   verified: boolean | null;
-  /** farmercow column of the farmer master (cow / buff) */
+
   cow?: string;
 }
 
@@ -81,7 +74,7 @@ function mobileOf(r: RawLoose): string {
   return PHONE.test(loose) ? loose : "";
 }
 
-// The names a verify flag can come under in the farmer list. farmerstatus / status are NOT here: they mean Active / Inactive.
+
 const VERIFY_KEYS = [
   "farmerflag",
   "verifyflag",
@@ -99,8 +92,9 @@ const VERIFY_KEYS = [
 const flagValue = (v: unknown): boolean | null => {
   if (v === null || v === undefined || String(v).trim() === "") return null;
   const t = String(v).trim().toLowerCase();
-  if ([ "1", "true", "yes", "y", "verified" ].includes(t)) return true;
-  if ([ "0", "false", "no", "n", "unverified", "not verified" ].includes(t)) return false;
+  if (["1", "true", "yes", "y", "verified"].includes(t)) return true;
+  if (["0", "false", "no", "n", "unverified", "not verified"].includes(t))
+    return false;
   return null;
 };
 
@@ -113,7 +107,7 @@ function verifiedOf(r: RawLoose): boolean | null {
     const found = flagValue(r[k]);
     if (found !== null) return found;
   }
-  // any other column that is named like a flag / verify field (never the Active / Inactive status)
+ 
   for (const k of keys) {
     const c = clean(k);
     if (!/(flag|verif)/.test(c) || /status|active/.test(c)) continue;
@@ -181,9 +175,6 @@ export async function getData(
   const known = new Set(ids);
   const resolve = (v: string) => (known.has(v) ? v : (customToReal[v] ?? v));
 
-  // The server answers 400 "The VillageIds field is required" to { payload: ... }, so this endpoint reads VillageIds
-  // straight from the JSON body (plain, not encrypted). The old portal sent { VillageIds: "id1,id2" }. The wrapped
-  // layouts stay as the last fallbacks. The layout the server accepts is remembered for the next calls.
   const one = async (list: string[]): Promise<RawLoose[]> => {
     const csv = list.join(",");
     const path = FARMER_LIST_PATH;
@@ -194,7 +185,9 @@ export async function getData(
       { label: "xor-VillageIds", path, body: xor({ VillageIds: csv }) },
       { label: "xor-array-VillageIds", path, body: xor([{ VillageIds: csv }]) },
     ];
-    return dpuReadAttempts("FarmerMaster", attempts, (r) => listOf<RawLoose>(r));
+    return dpuReadAttempts("FarmerMaster", attempts, (r) =>
+      listOf<RawLoose>(r),
+    );
   };
 
   const rows = await one(ids);
@@ -210,20 +203,17 @@ export async function getData(
     );
     out = parts.flat();
   }
-  const mapped = out.map(({ r, v }, i) => mapRecord(r, v, i)).filter((m) => m.farmerId);
+  const mapped = out
+    .map(({ r, v }, i) => mapRecord(r, v, i))
+    .filter((m) => m.farmerId);
   if (mapped.length && mapped.every((m) => m.verified === null)) {
-    console.info(
-      "[FarmerMaster] The farmer list has no verify flag field, so Verified / Unverified is remembered in this browser. Fields in a row:",
-      Object.keys(out[0]?.r ?? {}),
-    );
   }
   return mapped;
 }
 
-// Verified farmers are remembered in this browser too. It is used only when the farmer list itself carries no verify flag,
-// so a page reload does not turn every farmer back to Unverified.
 const VERIFIED_STORE = "smartx:farmerVerified";
-const storeKey = (vlccid: string, farmerId: string | number) => `${vlccid}:${Number(farmerId)}`;
+const storeKey = (vlccid: string, farmerId: string | number) =>
+  `${vlccid}:${Number(farmerId)}`;
 
 function readVerifiedStore(): Set<string> {
   try {
@@ -235,11 +225,18 @@ function readVerifiedStore(): Set<string> {
   }
 }
 
-export function isRememberedVerified(vlccid: string, farmerId: string | number): boolean {
+export function isRememberedVerified(
+  vlccid: string,
+  farmerId: string | number,
+): boolean {
   return readVerifiedStore().has(storeKey(vlccid, farmerId));
 }
 
-function rememberVerified(vlccid: string, farmerId: string | number, verified: boolean): void {
+function rememberVerified(
+  vlccid: string,
+  farmerId: string | number,
+  verified: boolean,
+): void {
   try {
     const set = readVerifiedStore();
     if (verified) set.add(storeKey(vlccid, farmerId));
@@ -257,7 +254,9 @@ export async function getMaxId(vlccid: string): Promise<number | null> {
   } catch (e) {
     // second spelling of the parameter; if this fails too the caller falls back to the list
     if (!(e instanceof ApiError) || e.kind !== "server") throw e;
-    json = unwrapReply(await dpuGet(`${FARMER_MAXID_PATH}?vlccid=${q(vlccid)}`, 0));
+    json = unwrapReply(
+      await dpuGet(`${FARMER_MAXID_PATH}?vlccid=${q(vlccid)}`, 0),
+    );
   }
   if (typeof json === "number") return json;
   const best: number[] = [];
@@ -381,7 +380,9 @@ export function checkReply(
 // The decrypted root is a LIST of SmartXAccess.Model.SmartX.FarmerSave. The server's own replies show the property
 // types: `farmer` is a NUMBER (Int32); `vlccid` and `farmerstatus` are TEXT. Every other field is sent as text.
 const numIf = (v: unknown) =>
-  typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : v;
+  typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))
+    ? Number(v)
+    : v;
 
 export async function postData(
   f: FarmerInput,
@@ -399,7 +400,10 @@ export async function postData(
 // POST /api/Login/FarmerExcelSave  (root = list; the field types are tried the same way)
 export async function postExcel(list: FarmerInput[]): Promise<string> {
   const rows = list.map(toExcelPayload) as Array<Record<string, unknown>>;
-  const str = (k: string) => (r: Record<string, unknown>) => ({ ...r, [k]: String(r[k]) });
+  const str = (k: string) => (r: Record<string, unknown>) => ({
+    ...r,
+    [k]: String(r[k]),
+  });
   const villageText = rows.map(str("villageid"));
   const villageStatusText = villageText.map(str("farmerstatus"));
   const allText = villageStatusText.map(str("farmerid"));
@@ -407,7 +411,11 @@ export async function postExcel(list: FarmerInput[]): Promise<string> {
   const message = await dpuSaveAttempts("FarmerExcelSave", [
     { label: "xor-array", path, body: xor(rows) },
     { label: "xor-array-village-text", path, body: xor(villageText) },
-    { label: "xor-array-village-status-text", path, body: xor(villageStatusText) },
+    {
+      label: "xor-array-village-status-text",
+      path,
+      body: xor(villageStatusText),
+    },
     { label: "xor-array-all-text", path, body: xor(allText) },
   ]);
   clearRequestMemo();
@@ -444,7 +452,11 @@ export async function updateFarmerStatus(all: StatusChange[]): Promise<string> {
         { label: "xor-params", path, body: xor(params) },
         { label: "xor-array", path, body: xor([params]) },
         { label: "xor-params-pascal", path, body: xor(pascal(params)) },
-        { label: "xor-query-text", path, body: xor(new URLSearchParams(params).toString()) },
+        {
+          label: "xor-query-text",
+          path,
+          body: xor(new URLSearchParams(params).toString()),
+        },
       ],
       "PUT",
     );
@@ -453,13 +465,8 @@ export async function updateFarmerStatus(all: StatusChange[]): Promise<string> {
   return last;
 }
 
-// Verify / Unverify one farmer:  /dairy/dairy/updatefarmerflag?villageid=<centre>&farmerid=<code>&flag=<1|0>
-// flag = 1 -> Verify, flag = 0 -> Unverify (the dairy's backend developer gave this one API for both). The call is not
-// cached (a second Verify / Unverify of the same farmer must reach the server again). GET is what the API example uses;
-// if the server answers "method not allowed" PUT and then POST are tried, and the working one is remembered.
-export const FARMER_FLAG_PATH = "/dairy/dairy/updatefarmerflag";
-const FLAG_METHODS = ["GET", "PUT", "POST"] as const;
-let flagMethod = 0;
+export const FARMER_FLAG_PATH = DPU.updateFarmerFlag;
+const FLAG_NOT_ACCEPTED = /error (404|405)\b/i;
 
 export async function updateFarmerFlag(
   vlccid: string,
@@ -467,28 +474,59 @@ export async function updateFarmerFlag(
   verified: boolean,
   villageCode: string = vlccid,
 ): Promise<string> {
-  const path = `${FARMER_FLAG_PATH}?villageid=${q(String(villageCode))}&farmerid=${q(String(farmerId))}&flag=${verified ? 1 : 0}`;
+  const flag = verified ? 1 : 0;
+  const params = {
+    villageid: String(villageCode),
+    farmerid: String(farmerId),
+    flag,
+  };
+  const path = `${FARMER_FLAG_PATH}?villageid=${q(params.villageid)}&farmerid=${q(params.farmerid)}&flag=${flag}`;
+  const attempts: SaveAttempt[] = [
+    { label: "xor-params", path, body: xor(params) },
+    { label: "xor-array", path, body: xor([params]) },
+    { label: "xor-params-pascal", path, body: xor(pascal(params)) },
+    {
+      label: "xor-params-text",
+      path,
+      body: xor({ ...params, flag: String(flag) }),
+    },
+    { label: "empty-json", path, body: {} },
+  ];
   let lastError: unknown;
-  for (let n = 0; n < FLAG_METHODS.length; n++) {
-    const i = (flagMethod + n) % FLAG_METHODS.length;
-    const method = FLAG_METHODS[i]!;
+  for (const method of ["PUT", "POST"] as const) {
     try {
-      const text = await sendPath(path, () => ({ method }));
-      if (/^\s*\{\s*"error"\s*:/i.test(text))
-        throw new ApiError("The server could not update the verify status.", "server");
-      const message = checkReply(text, "Could not update the verify status", true);
-      flagMethod = i;
+      const message = await dpuSaveAttempts(
+        `updatefarmerflag-${method}`,
+        attempts,
+        method,
+        FLAG_NOT_ACCEPTED,
+      );
       rememberVerified(vlccid, farmerId, verified);
       clearRequestMemo();
       return message;
     } catch (e) {
       lastError = e;
-      const wrongMethod =
-        e instanceof ApiError && e.kind === "server" && /error (404|405|415)\b/.test(e.message);
-      if (!wrongMethod) throw e;
+      if (!(e instanceof ApiError && e.kind === "server")) throw e;
     }
   }
-  throw lastError;
+  try {
+    const text = await gatewayText(dpuUrl(path), { method: "GET" }, 0, true);
+    if (/^\s*\{\s*"error"\s*:/i.test(text))
+      throw new ApiError(
+        "The server could not update the verify status.",
+        "server",
+      );
+    const message = checkReply(
+      text,
+      "Could not update the verify status",
+      true,
+    );
+    rememberVerified(vlccid, farmerId, verified);
+    clearRequestMemo();
+    return message;
+  } catch {
+    throw lastError;
+  }
 }
 
 // DELETE /api/Login/DeleteFarmer?farmerid=&vlccid=

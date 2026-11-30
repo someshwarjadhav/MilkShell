@@ -10,6 +10,7 @@ import {
 import { columnOrder, columnVisible } from "../services/report/report.api";
 import type { Center } from "../services/mappers/center.mapper";
 import type { LoginProfile } from "../services/auth/auth.api";
+import { COLUMN_ALIASES } from "../config/reportAccess";
 
 export function useLoginData(): LoginProfile | null {
   const { pathname } = useLocation();
@@ -43,4 +44,21 @@ export function useReportColumns(report: string) {
         .sort((a, b) => (a.o ?? Infinity) - (b.o ?? Infinity) || a.i - b.i)
         .map((x) => x.t),
   };
+}
+
+/**
+ * Columns of a table report filtered / ordered by the user's report access (userReportConfig),
+ * plus helpers that cut the Excel / PDF / CSV arrays the same way. `report` = key of REPORT_INDEX.
+ * The export arrays must be in the same order as `columns`.
+ */
+export function useReportTable<C extends { key: string }>(report: string, columns: C[]) {
+  const shown = useReportColumns(report).arrange(columns, (c) => c.key, COLUMN_ALIASES);
+  const idx = shown.map((c) => columns.indexOf(c));
+  const pick = <A>(arr: A[]): A[] => idx.map((i) => arr[i] as A);
+  const pickTotals = (arr: Array<string | number>): Array<string | number> => {
+    const out = pick(arr);
+    if (out.length && out[0] === "") out[0] = "Total";
+    return out;
+  };
+  return { columns: shown, pick, pickTotals };
 }

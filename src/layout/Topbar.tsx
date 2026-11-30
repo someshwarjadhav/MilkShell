@@ -2,18 +2,18 @@ import { currentShift, SHIFT_WINDOW } from '../lib/shift';
 import type * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, LifeBuoy, LogOut, Menu, Moon, Search, Settings as SettingsIcon, Sun, UserCog } from 'lucide-react';
+import { Bell, Cloud, LifeBuoy, LogOut, Menu, Moon, Search, Settings as SettingsIcon, Sun, UserCog } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
-import { useSamples } from '../hooks/useSmartxData';
+import { useSamples } from '../hooks/useMilkData';
 import { isoFromTrdate } from '../services/utils/date';
 import { sampleStamp } from '../services/farmer/farmerBook';
 import { flagOf, FLAG_META } from '../lib/quality';
 import { initials, todayISO } from '../lib/format';
 import { Badge } from '../components/ui/Badge';
-import { ProfileModal } from '../components/ProfileModal';
+import { DateTimeChip } from '../components/shared/layout/DateTimeChip';
 
 interface Props { onMenu: () => void; onSearch: () => void }
 
@@ -32,7 +32,6 @@ export const Topbar: React.FC<Props> = ({ onMenu, onSearch }) => {
   const { rows: samples } = useSamples(todayISO(), todayISO(), true, 2);
   const [bell, setBell] = useState(false);
   const [menu, setMenu] = useState(false);
-  const [profile, setProfile] = useState(false);
   const bellRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   useOutside(bellRef, () => setBell(false));
@@ -64,6 +63,16 @@ export const Topbar: React.FC<Props> = ({ onMenu, onSearch }) => {
         <kbd className="ml-auto hidden rounded-md bg-soft px-1.5 py-0.5 text-[11px] font-semibold sm:block">Ctrl K</kbd>
       </button>
       <div className="ml-auto flex items-center gap-2">
+        <Link
+          to="/storage-plan"
+          aria-label="Storage Plan"
+          title="Storage Plan: cloud storage renewal"
+          className="group relative inline-flex h-10 shrink-0 items-center gap-1.5 overflow-hidden rounded-xl bg-gradient-to-r from-brand to-glow px-3 text-sm font-bold text-brand-ink shadow-card transition hover:brightness-105"
+        >
+          <Cloud size={16} aria-hidden className="transition group-hover:-translate-y-0.5 group-hover:scale-110" />
+          <span className="hidden min-[420px]:inline">Storage Plan</span>
+        </Link>
+        <DateTimeChip />
         <span title={`${shiftName} shift: ${SHIFT_WINDOW[shiftName]}`} className="hidden md:inline-flex"><Badge tone="brand" dot>{shift} · live</Badge></span>
         <button onClick={toggle} aria-label="Switch theme" className="grid h-10 w-10 place-items-center rounded-xl border border-line bg-panel text-mute hover:text-ink">
           {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
@@ -97,7 +106,7 @@ export const Topbar: React.FC<Props> = ({ onMenu, onSearch }) => {
             {menu && (
               <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="absolute right-0 top-12 w-64 rounded-3xl border border-line bg-panel p-2 shadow-pop">
                 <div className="px-3 py-2"><p className="font-bold">{user?.name}</p><p className="truncate text-xs text-mute">{user?.email}</p><p className="mt-1 text-xs text-brand">{user?.role}</p></div>
-                <button onClick={() => { setMenu(false); setProfile(true); }} className="flex w-full items-center gap-2 rounded-2xl px-3 py-2.5 text-sm font-semibold text-ink hover:bg-soft"><UserCog size={16} />Profile settings</button>
+                <Link to="/portal/profile" onClick={() => setMenu(false)} className="flex w-full items-center gap-2 rounded-2xl px-3 py-2.5 text-sm font-semibold text-ink hover:bg-soft"><UserCog size={16} />Profile settings</Link>
                 <Link to="/settings" onClick={() => setMenu(false)} className="flex w-full items-center gap-2 rounded-2xl px-3 py-2.5 text-sm font-semibold text-ink hover:bg-soft"><SettingsIcon size={16} />Account and settings</Link>
                 <Link to="/contact" onClick={() => setMenu(false)} className="flex w-full items-center gap-2 rounded-2xl px-3 py-2.5 text-sm font-semibold text-ink hover:bg-soft"><LifeBuoy size={16} />Contact support</Link>
                 <button onClick={logout} className="flex w-full items-center gap-2 rounded-2xl px-3 py-2.5 text-sm font-semibold text-danger hover:bg-danger/10"><LogOut size={16} />Sign out</button>
@@ -106,7 +115,6 @@ export const Topbar: React.FC<Props> = ({ onMenu, onSearch }) => {
           </AnimatePresence>
         </div>
       </div>
-      <ProfileModal open={profile} onClose={() => setProfile(false)} />
     </header>
   );
 };

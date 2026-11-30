@@ -61,7 +61,7 @@ export const NAV_MODULES: NavModule[] = [
         "Bill Unfreeze",
         "/administrator/bill-freeze",
         "bill-freeze",
-        "/administrator/bill-freeze",
+        "/administrator/bill-unfreeze",
       ),
       form(
         "System Administrator",
@@ -83,7 +83,7 @@ export const NAV_MODULES: NavModule[] = [
         "Member Sync Async",
         "/administrator/dpu-sync-async",
         "dpu-sync-async",
-        "/administrator/dpu-sync-async",
+        "/administrator/dpu-sync-async", // NEW
       ),
       form(
         "Rate Sync Async",
@@ -102,18 +102,8 @@ export const NAV_MODULES: NavModule[] = [
     url: "/account",
     icon: Landmark,
     children: [
-      form(
-        "Receipt Voucher",
-        "/account/receipt-voucher",
-        "receipt-voucher",
-        "/account/receipt-voucher",
-      ),
-      form(
-        "Payment Voucher",
-        "/account/payment-voucher",
-        "payment-voucher",
-        "/account/payment-voucher",
-      ),
+      form("Receipt Voucher", "/account/receipt-voucher", "receipt-voucher"),
+      form("Payment Voucher", "/account/payment-voucher", "payment-voucher"),
     ],
   },
   {
@@ -131,7 +121,7 @@ export const NAV_MODULES: NavModule[] = [
         "Farmer collection",
         "/base/farmer-collection-report",
         "farmer-collection-report",
-        "/collections",
+        "/reports/farmer-collection-report",
       ),
       form(
         "Farmerwise Collection",
@@ -192,12 +182,7 @@ export const NAV_MODULES: NavModule[] = [
         "eko-calibration",
         "/reports/eko-calibration",
       ),
-      form(
-        "Eko Correction",
-        "/base/eko-correction",
-        "eko-correction",
-        "/reports/eko-correction",
-      ),
+      form("Eko Correction", "/base/eko-correction", "eko-correction", "/reports/eko-correction"),
       form("RMRD", "/base/rmrd", "rmrd"),
       form("Deduction Report", "/base/deduction-report", "deduction-report"),
       form("Store Stock", "/base/store-stock", "store-stock"),
@@ -233,7 +218,12 @@ export const NAV_MODULES: NavModule[] = [
       form("Linked Accounts", "/master/code-master", "code-master"),
       form("Route Supervisor", "/master/route-supervisor", "route-supervisor"),
       form("Bill Cycle Master", "/master/billcycle-master", "billcycle-master"),
-      form("Head Master", "/master/deduction-master", "deduction-master"),
+      form(
+        "Head Master",
+        "/master/deduction-master",
+        "deduction-master",
+        "/master/deduction-master",
+      ),
       form(
         "Subcategory Master",
         "/master/subcategory-master",
@@ -346,6 +336,7 @@ export const NAV_MODULES: NavModule[] = [
         "Deduction Priority",
         "/billing/deduction-priority",
         "deduction-priority",
+        "/billing/deduction-priority",
       ),
       form(
         "Standard Deduction",
@@ -429,7 +420,7 @@ export const NAV_MODULES: NavModule[] = [
     name: "Profile",
     url: "/profile",
     icon: User,
-    children: [form("Profile", "/profile/profile", "profile", "/profile")],
+    children: [form("Profile", "/profile/profile", "profile", "/portal/profile")],
   },
   {
     name: "Support",

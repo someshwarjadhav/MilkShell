@@ -1,17 +1,19 @@
+import { validateDateRange, validatePastLimit } from "../../lib/dateRange";
 import type * as React from "react";
 import { useCallback, useRef, useState } from "react";
 import { Search, Snowflake, Wallet } from "lucide-react";
 import { Card, CardHeader } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
 import { Modal } from "../../components/ui/Modal";
-import { Field, Input } from "../../components/ui/Fields";
+import { Field } from "../../components/ui/Fields";
+import { PastDateInput } from "../../components/ui/PastDateInput";
 import { ReportPager } from "../../components/ui/ReportPager";
 import { MilkLoader } from "../../components/MilkLoader";
 import {
   CardTitle,
   ReportBar,
   Reveal,
-  type ExportKind,
+  type BarKind,
 } from "../../components/ReportKit";
 import { CentreField } from "../../components/ReportFilters";
 import { useCentreOptions } from "../../hooks/useCentres";
@@ -19,11 +21,25 @@ import { useToast } from "../../context/ToastContext";
 import { EXTENDED_BILL_MARKER } from "../../config/reportAccess";
 import { hasRoute, useNav } from "../../layout/nav";
 import { DEFAULT_PAGE_SIZE, GLOBALLABELS } from "../../lib/global";
-import { todayISO } from "../../lib/format";
+import { todayISO, dmy } from "../../lib/format";
 import { cn } from "../../lib/cn";
 import {
+  BILL_CELL,
+  BILL_HEAD,
+  BillSheet,
+  BillSignatures,
+  BillSummary,
+  BillTable,
+} from "../../components/billing/BillSheet";
+import {
   billExportRows,
+  farmerLabel,
   getPrintTableData,
+  hasBillData,
+  isMergedBill,
+  missingRanges,
+  replyKeys,
+  idKey,
   parseFarmerBills,
   postBillFreeze,
   type BillExportRow,
@@ -35,9 +51,15 @@ import {
   exportExcel,
   exportPDF,
   type ExportCol,
-} from "../../lib/export";
+} from "../../lib/portalExport";
+import {
+  downloadFarmerBills,
+  printFarmerBills,
+  type BillPrintInfo,
+} from "../../lib/farmerBillPrint";
+import { getSession } from "../../services/session";
+import { fetchDpuFarmerMaster } from "../../services/farmer/farmer.api";
 
-const dmy = (s: string) => s.split("-").reverse().join("-");
 const SHIFT_KEYS: Array<keyof BillShift> = ["wt", "fat", "snf", "rate", "amt"];
 const HEADS = ["Wt", "Fat", "SNF", "Rate", "Amt"];
 
@@ -63,123 +85,92 @@ const BILL_GROUPS = [
   { label: "Evening", span: 5 },
 ];
 
-const HEAD = "border border-line bg-soft px-2 py-1.5 text-center font-bold";
-const CELL = "border border-line px-2 py-1.5 text-center";
-
 const BillCard: React.FC<{ bill: FarmerBillData; range: string }> = ({
   bill,
   range,
 }) => (
-  <article className="overflow-hidden rounded-2xl border border-line bg-panel">
-    <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b border-line px-4 py-3 text-sm">
-      <p>
-        <span className="font-bold">Farmer Name:</span>{" "}
-        <span className="font-semibold">{bill.name || "—"}</span>
-      </p>
-      <p>
-        <span className="font-bold">Date:</span>{" "}
-        <span className="tnum">{bill.range || range}</span>
-      </p>
-    </div>
-
-    <div className="overflow-x-auto p-3">
-      <table className="w-full min-w-[680px] border-collapse text-[13px] tnum">
-        <thead>
-          <tr>
-            <th rowSpan={2} className={HEAD}>
-              Date
+  <BillSheet
+    nameLabel="Farmer Name"
+    name={farmerLabel(bill)}
+    range={bill.range || range}
+  >
+    <BillTable>
+      <thead>
+        <tr>
+          <th rowSpan={2} className={BILL_HEAD}>
+            Date
+          </th>
+          <th rowSpan={2} className={BILL_HEAD}>
+            Milk
+          </th>
+          <th colSpan={5} className={BILL_HEAD}>
+            Morning
+          </th>
+          <th colSpan={5} className={BILL_HEAD}>
+            Evening
+          </th>
+        </tr>
+        <tr>
+          {HEADS.map((h) => (
+            <th key={`m${h}`} className={cn(BILL_HEAD, "font-semibold text-mute")}>
+              {h}
             </th>
-            <th rowSpan={2} className={HEAD}>
-              Milk
-            </th>
-            <th colSpan={5} className={HEAD}>
-              Morning
-            </th>
-            <th colSpan={5} className={HEAD}>
-              Evening
-            </th>
-          </tr>
-          <tr>
-            {HEADS.map((h) => (
-              <th key={`m${h}`} className={cn(HEAD, "font-semibold text-mute")}>
-                {h}
-              </th>
-            ))}
-            {HEADS.map((h) => (
-              <th key={`e${h}`} className={cn(HEAD, "font-semibold text-mute")}>
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {bill.lines.map((d, i) => (
-            <tr
-              key={`${d.label}${d.milk}${i}`}
-              className={d.total ? "bg-soft font-bold" : ""}
-            >
-              <td className={CELL}>{d.label}</td>
-              <td className={CELL}>{d.milk}</td>
-              {SHIFT_KEYS.map((k) => (
-                <td key={`m${k}`} className={CELL}>
-                  {d.m[k]}
-                </td>
-              ))}
-              {SHIFT_KEYS.map((k) => (
-                <td key={`e${k}`} className={CELL}>
-                  {d.e[k]}
-                </td>
-              ))}
-            </tr>
           ))}
-        </tbody>
-      </table>
-    </div>
-
-    <div className="overflow-x-auto px-3 pb-3">
-      <table className="w-full min-w-[680px] border-collapse text-[13px] tnum">
-        <tbody>
-          {bill.summary.map((row, i) => (
-            <tr key={i}>
-              {row.map((p, j) => {
-                const net = /net\s*payment/i.test(p.label);
-                return (
-                  <td
-                    key={`${p.label}${j}`}
-                    className={cn(
-                      "w-1/4 border border-line px-3 py-1.5",
-                      net && "bg-soft",
-                    )}
-                  >
-                    <span className="flex justify-between gap-3">
-                      <span
-                        className={cn("text-mute", net && "font-bold text-ink")}
-                      >
-                        {p.label}:
-                      </span>
-                      <b className={net ? "text-base" : ""}>{p.value}</b>
-                    </span>
-                  </td>
-                );
-              })}
-            </tr>
+          {HEADS.map((h) => (
+            <th key={`e${h}`} className={cn(BILL_HEAD, "font-semibold text-mute")}>
+              {h}
+            </th>
           ))}
-        </tbody>
-      </table>
-    </div>
-
-    <div className="grid gap-4 px-4 pb-4 pt-5 text-xs text-mute sm:grid-cols-2">
-      <p className="border-t border-dashed border-line pt-1.5 text-center">
-        Center Incharge Signature :
-      </p>
-      <p className="border-t border-dashed border-line pt-1.5 text-center">
-        Producer Signature :
-      </p>
-    </div>
-  </article>
+        </tr>
+      </thead>
+      <tbody>
+        {bill.lines.map((d, i) => (
+          <tr
+            key={`${d.label}${d.milk}${i}`}
+            className={d.total ? "bg-soft font-bold" : ""}
+          >
+            <td className={BILL_CELL}>{d.label}</td>
+            <td className={BILL_CELL}>{d.milk}</td>
+            {SHIFT_KEYS.map((k) => (
+              <td key={`m${k}`} className={BILL_CELL}>
+                {d.m[k]}
+              </td>
+            ))}
+            {SHIFT_KEYS.map((k) => (
+              <td key={`e${k}`} className={BILL_CELL}>
+                {d.e[k]}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </BillTable>
+    <BillSummary
+      rows={bill.summary.map((row) =>
+        row.map((p) => ({
+          label: p.label,
+          value: p.value,
+          strong: /net\s*payment/i.test(p.label),
+        })),
+      )}
+    />
+    <BillSignatures />
+  </BillSheet>
 );
 
+/** farmer id -> name per VLC, asked from the farmer master once per VLC (only when the bill reply has no names) */
+const nameCache = new Map<string, Map<string, string>>();
+
 type Status = "idle" | "loading" | "ready" | "error";
+
+/** The loader stays at least this long on every Show Record, so a quick answer never makes it look like nothing happened. */
+const MIN_LOADER_MS = 600;
+const holdLoader = (startedAt: number): Promise<void> => {
+  const wait = MIN_LOADER_MS - (Date.now() - startedAt);
+  return wait > 0
+    ? new Promise((resolve) => setTimeout(resolve, wait))
+    : Promise.resolve();
+};
 
 const FarmerBill: React.FC = () => {
   const toast = useToast();
@@ -194,6 +185,10 @@ const FarmerBill: React.FC = () => {
   const [error, setError] = useState("");
   const [bills, setBills] = useState<FarmerBillData[]>([]);
   const [rawReply, setRawReply] = useState<unknown>(null);
+  const [progress, setProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const [applied, setApplied] = useState({ vlc: "", from: "", to: "" });
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [page, setPage] = useState(1);
@@ -203,6 +198,10 @@ const FarmerBill: React.FC = () => {
 
   const vlcLabel = (id: string) =>
     options.find((o) => o.id === id)?.label ?? id;
+  const missing = missingRanges(rawReply);
+  // the server sent bills but none of them could be read (different from "no record")
+  const unreadable =
+    status === "ready" && bills.length === 0 && hasBillData(rawReply);
   const ready = status === "ready" && bills.length > 0;
   const total = bills.length;
   const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -216,25 +215,67 @@ const FarmerBill: React.FC = () => {
 
   const show = useCallback(async () => {
     if (!vlc) return;
-    if (from > to) {
-      toast("From Date cannot be after To Date", "warn");
+    const rangeError = validateDateRange(from, to) ?? validatePastLimit(from);
+    if (rangeError) {
+      toast(rangeError, "warn");
       return;
     }
     const mine = ++ticket.current;
+    const startedAt = Date.now();
+    // old result is cleared first, so the loader (not the previous bills) is what the person sees on every Show Record
     setStatus("loading");
     setError("");
     setPage(1);
+    setBills([]);
+    setRawReply(null);
+    setProgress(null);
+    // farmer names of this VLC are asked at once (in parallel with the bill), so the bills show the names while they load
+    let names: Map<string, string> | undefined = nameCache.get(vlc);
+    const namesReady = names
+      ? Promise.resolve()
+      : fetchDpuFarmerMaster(vlc)
+          .then((master) => {
+            const m = new Map(master.map((f) => [idKey(f.farmerId), f.name]));
+            if (m.size) nameCache.set(vlc, m);
+            names = m;
+          })
+          .catch(() => undefined);
+    const named = (list: FarmerBillData[]): FarmerBillData[] => {
+      const known = names;
+      return known
+        ? list.map((b) =>
+            b.name.trim() ? b : { ...b, name: known.get(idKey(b.id)) ?? "" },
+          )
+        : list;
+    };
     try {
-      const raw = await getPrintTableData(from, to, vlc);
+      const raw = await getPrintTableData(
+        from,
+        to,
+        vlc,
+        (p) => {
+          if (mine !== ticket.current) return;
+          // only the progress is shown while loading; the bills appear together once the whole period is in
+          setProgress({ done: p.done, total: p.total });
+        },
+        () => mine !== ticket.current,
+      );
       if (mine !== ticket.current) return;
-      const list = parseFarmerBills(raw, extended);
+      await namesReady;
+      await holdLoader(startedAt);
+      if (mine !== ticket.current) return;
+      const list = named(parseFarmerBills(raw, extended));
       setBills(list);
       setRawReply(raw);
       setApplied({ vlc, from, to });
+      setProgress(null);
       setStatus("ready");
     } catch (e) {
       if (mine !== ticket.current) return;
+      await holdLoader(startedAt);
+      if (mine !== ticket.current) return;
       setBills([]);
+      setProgress(null);
       setStatus("error");
       setError(
         e instanceof Error ? e.message : "The bill could not be loaded.",
@@ -243,6 +284,14 @@ const FarmerBill: React.FC = () => {
   }, [vlc, from, to, toast, extended]);
 
   const freeze = async () => {
+    if (isMergedBill(rawReply)) {
+      toast(
+        "This bill was loaded in shorter parts because the period is long or the server was slow. Choose a shorter period (up to 15 days) to freeze it.",
+        "warn",
+      );
+      setFreezeOpen(false);
+      return;
+    }
     setFreezing(true);
     try {
       const reply = await postBillFreeze({
@@ -271,10 +320,30 @@ const FarmerBill: React.FC = () => {
     }
   };
 
-  const run = (kind: ExportKind) => {
+  const run = (kind: BarKind) => {
     if (!ready) return;
     const name = `farmer-bill-${applied.from}-to-${applied.to}`;
-    const rows = billExportRows(bills);
+    if (kind === "print" || kind === "download") {
+      const label = vlcLabel(applied.vlc);
+      const info: BillPrintInfo = {
+        dairy: getSession()?.mccName || "Dhara Dairy",
+        villageId: applied.vlc,
+        villageName: label.split(" | ")[0] || label,
+        from: dmy(applied.from),
+        to: dmy(applied.to),
+      };
+      if (kind === "print") {
+        if (printFarmerBills(bills, info, name)) toast("Print dialog opened");
+        else toast("Allow pop-ups to print the bill", "warn");
+      } else {
+        downloadFarmerBills(bills, info, name)
+          .then(() => toast("Farmer bill PDF downloaded"))
+          .catch(() => toast("The bill PDF could not be created", "warn"));
+      }
+      return;
+    }
+    // Excel / CSV: the farmer name is written on every line (filter / sort / pivot work per farmer); the printed bill shows it once
+    const rows = billExportRows(bills, kind !== "pdf");
     if (kind === "pdf") {
       const sumOf = (label: string) =>
         bills.reduce(
@@ -329,7 +398,7 @@ const FarmerBill: React.FC = () => {
               label={GLOBALLABELS.vlcName}
             />
             <Field label={GLOBALLABELS.fromDate}>
-              <Input
+              <PastDateInput
                 type="date"
                 value={from}
                 max={to}
@@ -337,7 +406,7 @@ const FarmerBill: React.FC = () => {
               />
             </Field>
             <Field label={GLOBALLABELS.toDate}>
-              <Input
+              <PastDateInput
                 type="date"
                 value={to}
                 min={from}
@@ -370,58 +439,83 @@ const FarmerBill: React.FC = () => {
       </Reveal>
 
       <Reveal delay={0.1}>
+        {/* bar + result in ONE card, like Payment Summary: the Print bar sits attached to what is below it */}
         <Card>
           <ReportBar
             count={total}
+            pager={{
+              page: safePage,
+              size: pageSize,
+              onSize: (n) => {
+                setPageSize(n);
+                setPage(1);
+              },
+            }}
             disabled={!ready}
-            kinds={["xls", "pdf", "csv"]}
+            kinds={["print"]}
             onExport={run}
           />
+          {status === "loading" && (
+            <div className="p-6">
+              <MilkLoader
+                label="Loading farmer bills…"
+                done={progress?.done}
+                total={progress?.total}
+              />
+            </div>
+          )}
+          {status === "error" && (
+            <p className="px-6 py-10 text-center text-sm text-danger">
+              {error}
+            </p>
+          )}
+          {status === "idle" && (
+            <p className="px-6 py-10 text-center text-sm text-mute">
+              Select a VLC and dates, then press Show Record.
+            </p>
+          )}
+          {status === "ready" && total === 0 && !unreadable && (
+            <p className="px-6 py-10 text-center text-sm text-mute">
+              No record found for this VLC and these dates.
+            </p>
+          )}
+          {unreadable && (
+            <p className="px-6 py-10 text-center text-sm text-danger">
+              The server sent data for this VLC, but the bill could not be read
+              {replyKeys(rawReply).length
+                ? ` (${replyKeys(rawReply).join(" | ").slice(0, 160)})`
+                : ""}
+              . Please try a shorter period or contact support.
+            </p>
+          )}
+          {ready && missing.length > 0 && (
+            <p className="border-b border-line bg-warn/10 px-5 py-2.5 text-sm text-warn">
+              The server did not answer for {missing.join(", ")}. The bill below
+              does not include those dates. Press Show Record again to load
+              them.
+            </p>
+          )}
+          {status === "ready" && shown.length > 0 && (
+            <div className="space-y-4 p-4 sm:p-5">
+              {shown.map((b, i) => (
+                <BillCard
+                  key={`${b.name}-${safePage}-${i}`}
+                  bill={b}
+                  range={`${dmy(applied.from)} To ${dmy(applied.to)}`}
+                />
+              ))}
+            </div>
+          )}
+          {ready && (
+            <ReportPager
+              total={total}
+              page={safePage}
+              size={pageSize}
+              onPage={setPage}
+            />
+          )}
         </Card>
       </Reveal>
-
-      {status === "loading" && (
-        <Card className="p-6">
-          <MilkLoader label="Loading farmer bills…" />
-        </Card>
-      )}
-      {status === "error" && (
-        <Card className="px-6 py-10 text-center text-sm text-danger">
-          {error}
-        </Card>
-      )}
-      {status === "idle" && (
-        <Card className="px-6 py-10 text-center text-sm text-mute">
-          Select a VLC and dates, then press Show Record.
-        </Card>
-      )}
-      {status === "ready" && total === 0 && (
-        <Card className="px-6 py-10 text-center text-sm text-mute">
-          No record found for this VLC and these dates.
-        </Card>
-      )}
-      {status === "ready" &&
-        shown.map((b, i) => (
-          <BillCard
-            key={`${b.name}-${safePage}-${i}`}
-            bill={b}
-            range={`${dmy(applied.from)} To ${dmy(applied.to)}`}
-          />
-        ))}
-      {ready && (
-        <Card>
-          <ReportPager
-            total={total}
-            page={safePage}
-            size={pageSize}
-            onPage={setPage}
-            onSize={(n) => {
-              setPageSize(n);
-              setPage(1);
-            }}
-          />
-        </Card>
-      )}
 
       <Modal
         open={freezeOpen}

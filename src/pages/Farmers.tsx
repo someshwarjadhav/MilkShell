@@ -2,28 +2,29 @@ import type * as React from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
-import { Download, FileSpreadsheet, FileText, Phone, RotateCcw, Search } from 'lucide-react';
+import { Download, FileSpreadsheet, FileText, Phone, Printer, RotateCcw, Search } from 'lucide-react';
 import { useChartColors } from '../context/ThemeContext';
 import { Card, CardHeader } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { Drawer } from '../components/ui/Modal';
 import { Field, Input, Select } from '../components/ui/Fields';
+import { PastDateInput } from '../components/ui/PastDateInput';
 import { DataTable, type Column } from '../components/ui/DataTable';
 import { PageHeader } from '../components/ui/PageHeader';
 import { KindChip, KindDot } from '../components/KindChip';
-import { ChartTip } from '../components/ChartTip';
+import { ChartTip } from '../components/ui/ChartTip';
 import { ErrorBlock, Notice } from '../components/Widget';
 import { MilkLoader } from '../components/MilkLoader';
 import { useToast } from '../context/ToastContext';
-import { exportCSV, exportExcel, exportPDF, type ExportCol } from '../lib/export';
-import { addDays, farmerCode, fmtDate, fmtShort, inr, nf, todayISO } from '../lib/format';
+import { exportCSV, exportExcel, exportPDF, type ExportCol } from '../lib/portalExport';
+import { addDays, fmtDate, fmtShort, inr, nf, todayISO } from '../lib/format';
 import { DEFAULT_MILK, DEFAULT_PAGE_SIZE, DEFAULT_SHIFT, GLOBALLABELS, GLOBALSMILK, GLOBALSSHIFT } from '../lib/global';
 import { useFirstCentre } from '../hooks/useCentres';
 import { CentreField, PlantMccField, SubmitButton } from '../components/ReportFilters';
 import { KIND_META, type Kind } from '../services/utils/milk';
 import { buildFarmerBook, farmerDaily, sampleStamp, type BookFarmer } from '../services/farmer/farmerBook';
-import { isLoadingQ, useFarmerMaster } from '../hooks/useSmartxData';
+import { isLoadingQ, useFarmerMaster } from '../hooks/useMilkData';
 import { mapFarmers } from '../services/mappers/farmer.mapper';
 import { fetchFarmerCollection } from '../services/farmer/farmer.api';
 import type { MilkCode, RawFarmerRow, ShiftCode } from '../services/types/raw';
@@ -55,7 +56,7 @@ const Farmers: React.FC = () => {
   const ids = applied ? [applied.vlcc] : [];
   const key = applied ? `farmerspage:${applied.from}:${applied.to}:${applied.shift}:${applied.milk}:${ids.join(',')}` : null;
   const samplesQ = useQuery<RawFarmerRow>(key, (emit) =>
-    fetchFarmerCollection({ from: applied!.from, to: applied!.to, shift: applied!.shift, milk: applied!.milk, vlccIds: ids, priority: 0 }, emit));
+    fetchFarmerCollection({ from: applied!.from, to: applied!.to, shift: applied!.shift, milk: applied!.milk, vlccIds: ids, priority: 0 }, emit), { hideOldWhileLoading: true });
   const samples = useMemo(() => mapFarmers(samplesQ.rows), [samplesQ.rows]);
   const master = useFarmerMaster(applied !== null);
   const end = applied?.to ?? today;
@@ -77,13 +78,13 @@ const Farmers: React.FC = () => {
     return book
       .filter((f) => !applied || f.vlccid === applied.vlcc)
       .filter((f) => show === 'all' || (show === 'poured' ? f.period > 0 : show === 'nomilk' ? f.period === 0 && f.active !== false : f.active === false))
-      .filter((f) => !s || f.name.toLowerCase().includes(s) || f.farmerId.includes(s) || farmerCode(f.farmerId).includes(s) || f.village.toLowerCase().includes(s) || f.phone.includes(s));
+      .filter((f) => !s || f.name.toLowerCase().includes(s) || f.farmerId.includes(s) || f.village.toLowerCase().includes(s) || f.phone.includes(s));
   }, [book, q, show, applied]);
 
   const rangeLabel = applied ? `${fmtShort(applied.from)} – ${fmtShort(applied.to)}` : '';
 
   const cols: Column<BookFarmer>[] = [
-    { key: 'id', header: 'ID', sort: (f) => f.farmerId.padStart(8, '0'), cell: (f) => farmerCode(f.farmerId) },
+    { key: 'id', header: 'ID', sort: (f) => f.farmerId.padStart(8, '0'), cell: (f) => f.farmerId },
     { key: 'name', header: 'Farmer', sort: (f) => f.name, cell: (f) => <div><p className="font-semibold">{f.name}</p><p className="text-xs text-mute">{f.village || '—'}</p></div> },
     { key: 'vlcc', header: 'Centre (VLC)', sort: (f) => vlccOption(f.vlccid), cell: (f) => (f.vlccid ? vlccOption(f.vlccid) : '—') },
     { key: 'milk', header: 'Milk types', cell: (f) => <div className="flex gap-1">{f.milks.length ? f.milks.map((m) => <KindChip key={m} kind={m} compact />) : '—'}</div> },
@@ -114,14 +115,14 @@ const Farmers: React.FC = () => {
   const ready = applied !== null && !loading && !failed;
 
   const exportCols: ExportCol<BookFarmer>[] = [
-    { header: 'Farmer Id', value: (f) => farmerCode(f.farmerId) }, { header: 'Farmer', value: (f) => f.name }, { header: 'Village', value: (f) => f.village },
+    { header: 'Farmer Id', value: (f) => f.farmerId }, { header: 'Farmer', value: (f) => f.name }, { header: 'Village', value: (f) => f.village },
     { header: 'Centre', value: (f) => (f.vlccid ? vlccOption(f.vlccid) : '') }, { header: 'Milk types', value: (f) => f.milks.map((m) => KIND_META[m].label).join(', ') },
     { header: 'Last 7 days of range (L)', value: (f) => f.week }, { header: 'Litres (range)', value: (f) => f.period }, { header: 'Avg Fat', value: (f) => f.avgFat }, { header: 'Avg SNF', value: (f) => f.avgSnf }, { header: 'Amount', value: (f) => f.amount },
   ];
-  const run = (kind: 'csv' | 'xls' | 'pdf') => {
+  const run = (kind: 'csv' | 'xls' | 'pdf' | 'print') => {
     const fn = kind === 'csv' ? exportCSV : kind === 'xls' ? exportExcel : exportPDF;
     fn(`farmers-${applied?.from}-to-${applied?.to}`, exportCols, rows);
-    toast(kind === 'pdf' ? 'Print dialog opened — choose Save as PDF to download' : `${kind.toUpperCase()} file downloaded`);
+    toast(kind === 'print' ? 'Print dialog opened' : kind === 'pdf' ? 'Print dialog opened — choose Save as PDF to download' : `${kind.toUpperCase()} file downloaded`);
   };
 
   return (
@@ -139,8 +140,8 @@ const Farmers: React.FC = () => {
           <Field label={GLOBALLABELS.milkType}><Select value={milk} onChange={(e) => setMilk(e.target.value as MilkCode)}>{GLOBALSMILK.milkOptions.map((m) => <option key={m.Id} value={m.Id}>{m.Name}</option>)}</Select></Field>
           <Field label={GLOBALLABELS.shift}><Select value={shift} onChange={(e) => setShift(e.target.value as ShiftCode)}>{GLOBALSSHIFT.shiftOptions.map((m) => <option key={m.Id} value={m.Id}>{m.Name}</option>)}</Select></Field>
           <Field label="Show"><Select value={show} onChange={(e) => setShow(e.target.value as Show)}><option value="poured">Farmers who poured milk</option><option value="all">All registered farmers</option><option value="nomilk">Active, no milk</option><option value="inactive">Inactive</option></Select></Field>
-          <Field label={GLOBALLABELS.fromDate}><Input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></Field>
-          <Field label={GLOBALLABELS.toDate}><Input type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} /></Field>
+          <Field label={GLOBALLABELS.fromDate}><PastDateInput type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></Field>
+          <Field label={GLOBALLABELS.toDate}><PastDateInput type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} /></Field>
           <SubmitButton className="sm:col-span-2" onClick={submit} loading={fetching && samplesQ.rows.length === 0} disabled={!vlcc || !from || !to} />
         </div>
       </Card>
@@ -154,7 +155,8 @@ const Farmers: React.FC = () => {
           <div className="flex flex-wrap gap-2">
             <Button variant="soft" className="min-w-32" icon={<FileSpreadsheet size={15} />} onClick={() => run('xls')} disabled={!ready || rows.length === 0}>Excel</Button>
             <Button variant="soft" className="min-w-32" icon={<Download size={15} />} onClick={() => run('csv')} disabled={!ready || rows.length === 0}>CSV</Button>
-            <Button variant="soft" className="min-w-32" icon={<FileText size={15} />} onClick={() => run('pdf')} disabled={!ready || rows.length === 0}>Print / PDF</Button>
+            <Button variant="danger" className="min-w-32" icon={<FileText size={15} />} onClick={() => run('pdf')} disabled={!ready || rows.length === 0}>PDF Export</Button>
+            <Button variant="print" className="min-w-32" icon={<Printer size={15} />} onClick={() => run('print')} disabled={!ready || rows.length === 0}>Print</Button>
           </div>
         </div>
         {masterNote && <p className="px-5 pt-3 text-xs text-mute sm:px-6">{masterNote}</p>}
@@ -168,7 +170,7 @@ const Farmers: React.FC = () => {
               : <DataTable columns={cols} rows={rows} rowKey={(f) => f.key} pageSize={DEFAULT_PAGE_SIZE} pageSizes={[10, 25, 50, 100, 250]} sizeLabel="Result per page" onRowClick={(f) => setOpenKey(f.key)} empty={<p className="px-6 py-10 text-center text-sm text-mute">No farmers found for these filters.</p>} />}
       </Card>
 
-      <Drawer open={!!open} onClose={close} title={open?.name ?? ''} subtitle={open ? `Farmer ${farmerCode(open.farmerId)} · ${vlccOption(open.vlccid)}${open.village ? ` · ${open.village}` : ''}` : ''}>
+      <Drawer open={!!open} onClose={close} title={open?.name ?? ''} subtitle={open ? `Farmer ${open.farmerId} · ${vlccOption(open.vlccid)}${open.village ? ` · ${open.village}` : ''}` : ''}>
         {open && detail && (
           <div className="space-y-6">
             <div className="grid grid-cols-3 gap-3">

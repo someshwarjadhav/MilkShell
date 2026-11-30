@@ -1,11 +1,17 @@
 import type * as React from "react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Percent, Save, Users } from "lucide-react";
 import { Card, CardHeader } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
 import { Field, Input, Select } from "../../components/ui/Fields";
-import { CardTitle, ReportPage, Reveal } from "../../components/ReportKit";
+import {
+  CardTitle,
+  ReportPage,
+  Reveal,
+} from "../../components/ReportKit";
 import { ErrorBlock } from "../../components/Widget";
+import { MilkLoader } from "../../components/MilkLoader";
+import { useSmoothLoading } from "../../hooks/useSmoothLoading";
 import {
   RateTransfer,
   noNegative,
@@ -37,6 +43,8 @@ const StandardDeduction: React.FC = () => {
   const [left, setLeft] = useState<CnFarmer[]>([]);
   const [right, setRight] = useState<CnRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const showLoader = useSmoothLoading(loading);
+  const ticket = useRef(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -60,15 +68,18 @@ const StandardDeduction: React.FC = () => {
     clearRequestMemo();
     setLoading(true);
     reset();
+    const mine = ++ticket.current;
     try {
       const d = await getFarmers(vlcId, category.flag, from);
+      if (mine !== ticket.current) return;
       setLeft(d.farmers);
       setRight(d.saved);
       setLoaded(true);
     } catch (e) {
+      if (mine !== ticket.current) return;
       setError(msg(e, "The farmers could not be loaded."));
     } finally {
-      setLoading(false);
+      if (mine === ticket.current) setLoading(false);
     }
   };
 
@@ -179,17 +190,23 @@ const StandardDeduction: React.FC = () => {
       )}
 
       <Reveal delay={0.1}>
-        <RateTransfer
-          key={gen}
-          left={left}
-          right={right}
-          loaded={loaded}
-          onChange={(l, r) => {
-            setLeft(l);
-            setRight(r);
-          }}
-          onWarn={(m) => toast(m, "warn")}
-        />
+        {showLoader ? (
+          <Card>
+            <MilkLoader label="Loading list…" />
+          </Card>
+        ) : (
+          <RateTransfer
+            key={gen}
+            left={left}
+            right={right}
+            loaded={loaded}
+            onChange={(l, r) => {
+              setLeft(l);
+              setRight(r);
+            }}
+            onWarn={(m) => toast(m, "warn")}
+          />
+        )}
       </Reveal>
     </ReportPage>
   );

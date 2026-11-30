@@ -5,12 +5,13 @@ import { Building2, ListChecks, RotateCcw, Search } from 'lucide-react';
 import { Card, CardHeader } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Field, Input } from '../../components/ui/Fields';
+import { PastDateInput } from "../../components/ui/PastDateInput";
 import { DataTable, type Column } from '../../components/ui/DataTable';
 import { StatCard } from '../../components/ui/StatCard';
 import { QueryBoundary } from '../../components/Widget';
 import { MilkLoader } from '../../components/MilkLoader';
 import { ReportBar, ReportDataBadge, ReportPage, Reveal, type ExportKind } from '../../components/ReportKit';
-import { exportCSV, exportExcel, exportPDF, type ExportCol } from '../../lib/export';
+import { exportCSV, exportExcel, exportPDF, type ExportCol } from '../../lib/portalExport';
 import { useToast } from '../../context/ToastContext';
 import { addDays, fmtDate, nf, todayISO } from '../../lib/format';
 import { DEFAULT_PAGE_SIZE, GLOBALLABELS } from '../../lib/global';
@@ -18,9 +19,10 @@ import { CentreField, SubmitButton } from '../../components/ReportFilters';
 import { useQuery } from '../../hooks/useQuery';
 import { useCenters } from '../../hooks/useSessionData';
 import { getSession } from '../../services/session';
-import { vlccLabel, vlccTitle } from '../../services/vlcc/names';
-import { fetchPortalReport, type PortalRow } from '../../services/report/portalReport.api';
+import { vlccTitle } from '../../services/vlcc/names';
+import { fetchPortalReport, type PortalRow } from '../../services/report/cleaningReport.api';
 import type { ShiftCode } from '../../services/types/raw';
+import { validateDateRange } from "../../lib/dateRange";
 
 interface Props {
   title: string;
@@ -74,6 +76,7 @@ const PortalReportPage: React.FC<Props> = ({ title, subtitle, endpoint, slug, no
   const key = applied ? `${slug}:${applied.from}:${applied.to}:${applied.shift}:${applied.scope}` : null;
   const q = useQuery<PortalRow>(key, (emit) =>
     fetchPortalReport(endpoint, { from: applied!.from, to: applied!.to, shift: applied!.shift, vlccIds: ids }, emit),
+    { hideOldWhileLoading: true },
   );
 
 
@@ -93,7 +96,7 @@ const PortalReportPage: React.FC<Props> = ({ title, subtitle, endpoint, slug, no
 
   const columns: Column<PortalRow>[] = useMemo(
     () => [
-      { key: '__centre', header: 'Centre', sort: (r) => vlccLabel(textOf(r.vlccid)), cell: (r) => <span className="font-semibold">{vlccLabel(textOf(r.vlccid))}</span> },
+      { key: '__centre', header: 'Centre', sort: (r) => vlccTitle(textOf(r.vlccid)), cell: (r) => <span className="font-semibold">{vlccTitle(textOf(r.vlccid))}</span> },
       ...keys.map<Column<PortalRow>>((k) => ({ key: k, header: headerOf(k), sort: (r) => textOf(r[k]), cell: (r) => textOf(r[k]) || '—' })),
     ],
     [keys],
@@ -101,7 +104,7 @@ const PortalReportPage: React.FC<Props> = ({ title, subtitle, endpoint, slug, no
 
   const exportCols: ExportCol<PortalRow>[] = useMemo(
     () => [
-      { header: 'Centre', value: (r) => vlccLabel(textOf(r.vlccid)) },
+      { header: 'Centre', value: (r) => vlccTitle(textOf(r.vlccid)) },
       ...keys.map<ExportCol<PortalRow>>((k) => ({ header: headerOf(k), value: (r) => textOf(r[k]) })),
     ],
     [keys],
@@ -112,7 +115,11 @@ const PortalReportPage: React.FC<Props> = ({ title, subtitle, endpoint, slug, no
   const statError = err ? q.error?.message : undefined;
   const hasApplied = applied !== null;
 
-  const submit = () => setApplied({ from, to, shift, scope });
+  const submit = () => {
+    const rangeError = validateDateRange(from, to);
+    if (rangeError) return toast(rangeError, 'warn');
+    setApplied({ from, to, shift, scope });
+  };
   const reset = () => {
     setScope(allCentres ? ALL : '');
     setShift('Z');
@@ -125,7 +132,7 @@ const PortalReportPage: React.FC<Props> = ({ title, subtitle, endpoint, slug, no
   const run = (kind: ExportKind) => {
     if (!applied) return;
     const name = `${slug}-report-${applied.from}-to-${applied.to}`;
-    if (kind === 'pdf') {
+    if (kind === 'pdf' || kind === 'print') {
       exportPDF(name, exportCols, rows, {
         subtitle: `${title} · ${fmtDate(applied.from)} to ${fmtDate(applied.to)}`,
         meta: [
@@ -137,7 +144,7 @@ const PortalReportPage: React.FC<Props> = ({ title, subtitle, endpoint, slug, no
         ],
         note: note ?? 'Report rows are loaded from the SmartX portal using the selected filters.',
       });
-      toast('Print dialog opened — choose Save as PDF to download');
+      toast(kind === 'print' ? 'Print dialog opened' : 'Print dialog opened — choose Save as PDF to download');
     } else if (kind === 'csv') {
       exportCSV(name, exportCols, rows);
       toast('CSV file downloaded');
@@ -172,8 +179,8 @@ const PortalReportPage: React.FC<Props> = ({ title, subtitle, endpoint, slug, no
             />
             {withDates && (
               <>
-                <Field label={GLOBALLABELS.fromDate} className="lg:col-span-2"><Input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></Field>
-                <Field label={GLOBALLABELS.toDate} className="lg:col-span-2"><Input type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} /></Field>
+                <Field label={GLOBALLABELS.fromDate} className="lg:col-span-2"><PastDateInput type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></Field>
+                <Field label={GLOBALLABELS.toDate} className="lg:col-span-2"><PastDateInput type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} /></Field>
               </>
             )}
             <SubmitButton
@@ -193,7 +200,7 @@ const PortalReportPage: React.FC<Props> = ({ title, subtitle, endpoint, slug, no
             count={rows.length}
             hideCount={loading || err || !hasApplied}
             disabled={loading || err || rows.length === 0}
-            kinds={['xls', 'pdf', 'csv']}
+            kinds={['xls', 'pdf', 'print', 'csv']}
             onExport={run}
             left={<div className="w-56 max-w-full"><Input icon={<Search size={16} />} placeholder="Search any column" value={needle} onChange={(e) => setNeedle(e.target.value)} /></div>}
             source={hasApplied ? <ReportDataBadge state={{ fetching: q.fetching, stale: q.stale, updatedAt: q.updatedAt, failed: q.failed, total: q.total, error: q.error, hasData: q.rows.length > 0 }} /> : undefined}
@@ -201,7 +208,7 @@ const PortalReportPage: React.FC<Props> = ({ title, subtitle, endpoint, slug, no
           {!hasApplied ? (
             <p className="px-6 py-8 text-center text-sm text-mute">Choose the filters and press Submit to load the {title.toLowerCase()}.</p>
           ) : (
-            <QueryBoundary q={q} skeleton={<MilkLoader label={`Loading ${title.toLowerCase()}…`} />} emptyTitle="No record for these filters" emptyHint="The portal has no records for these dates and centre.">
+            <QueryBoundary q={q} skeleton={<MilkLoader label={`Loading ${title.toLowerCase()}…`} done={q.done} total={q.total} />} emptyTitle="No record for these filters" emptyHint="The portal has no records for these dates and centre.">
               {rows.length === 0 ? (
                 <p className="px-6 py-10 text-center text-sm text-mute">Nothing matches your search.</p>
               ) : (

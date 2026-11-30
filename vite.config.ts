@@ -12,9 +12,9 @@ export default defineConfig({
       rewrite: (path) => path.replace(/^\/api/, ''),
     },
     '/ekoapi': {
-      target: 'http://apix.shivinfotech.co.in',
+      target: 'https://smartx.shivinfotech.co.in',
       changeOrigin: true,
-      secure: false,
+      secure: true,
       rewrite: (path) => path.replace(/^\/ekoapi/, ''),
     },
     '/stipl': {
@@ -36,6 +36,7 @@ export default defineConfig({
   },
 },
   build: {
+    chunkSizeWarningLimit: 700,
     rollupOptions: {
       output: {
         manualChunks: {

@@ -1,3 +1,5 @@
+import { excelFileName } from "../../lib/fileName";
+import { validateDateRange } from "../../lib/dateRange";
 import type * as React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -14,11 +16,18 @@ import { Card, CardHeader } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
 import { Modal } from "../../components/ui/Modal";
 import { Field, Input, Select } from "../../components/ui/Fields";
+import { PastDateInput } from "../../components/ui/PastDateInput";
 import { ErrorBlock } from "../../components/Widget";
 import { RateGridTable } from "../../components/RateGridTable";
-import { CardTitle, ReportPage, Reveal } from "../../components/ReportKit";
+import {
+  CardTitle,
+  ReportPage,
+  Reveal,
+} from "../../components/ReportKit";
 import { useToast } from "../../context/ToastContext";
 import { useCentreOptions } from "../../hooks/useCentres";
+import { usePlantScope } from "../../hooks/usePlantScope";
+import { PlantSelectField } from "../../components/ReportFilters";
 import { ApiError } from "../../services/http/errors";
 import { todayISO } from "../../lib/format";
 import {
@@ -51,7 +60,7 @@ const BTN_DANGER =
   "!bg-danger !text-white enabled:hover:!bg-danger/85 dark:!text-[#2a0a0a] disabled:!opacity-50";
 
 const SHIFT_CODE = { morning: "1", evening: "2" } as const;
-const SHIFT_DEFAULT = "1";
+const SHIFT_DEFAULT = "0";
 type ShiftPick = keyof typeof SHIFT_CODE;
 
 const Check: React.FC<{
@@ -78,7 +87,13 @@ const UploadCard: React.FC<{
   onSaved: (centreIds: string[]) => void;
 }> = ({ chart, setChart, onSaved }) => {
   const toast = useToast();
-  const centres = useCentreOptions();
+  const allCentres = useCentreOptions();
+  // Plant/MCC Name: the VLC list below shows only the centres of the picked plant ("All" = every centre)
+  const { plantOptions, plant, setPlant, belongs } = usePlantScope();
+  const centres = useMemo(
+    () => allCentres.filter((c) => belongs(c.id)),
+    [allCentres, belongs],
+  );
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [file, setFile] = useState<RateFile | null>(null);
@@ -118,6 +133,12 @@ const UploadCard: React.FC<{
       else n.delete(id);
       return n;
     });
+
+  const changePlant = (p: string) => {
+    setPlant(p);
+    // centres of another plant are no longer on screen, so they must not stay ticked for Save All
+    setPicked((s) => new Set([...s].filter((id) => belongs(id, p))));
+  };
 
   const onFile = async (f: File | undefined) => {
     if (!f) return;
@@ -169,7 +190,10 @@ const UploadCard: React.FC<{
     const failed: string[] = [];
     const savedCentres = new Set<string>();
     let reason = "";
+
+    let stop = false;
     for (const id of picked) {
+      if (stop) break;
       for (const type of types) {
         try {
           await saveRateExcel({
@@ -185,6 +209,10 @@ const UploadCard: React.FC<{
         } catch (e) {
           failed.push(`${id}/${type}`);
           reason = msg(e, "The rate chart could not be saved.");
+          if (!done && /request layouts/.test(reason)) {
+            stop = true;
+            break;
+          }
         }
       }
     }
@@ -242,7 +270,7 @@ const UploadCard: React.FC<{
             </span>
             <a
               href={SAMPLE_RATE_URL}
-              download="Rate.xlsx"
+              download={excelFileName("Rate")}
               className="font-semibold text-brand underline"
             >
               Download Sample File
@@ -250,8 +278,14 @@ const UploadCard: React.FC<{
           </p>
         </div>
 
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_10rem]">
-          <div className="max-h-36 overflow-y-scroll rounded-xl border border-line [scrollbar-color:rgb(var(--mute))_rgb(var(--soft))] [scrollbar-width:auto]">
+        <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
+          <div className="min-w-0 space-y-4">
+          <PlantSelectField
+            value={plant}
+            onChange={changePlant}
+            options={plantOptions}
+          />
+          <div className="max-h-64 min-w-0 overflow-y-auto rounded-xl border border-line bg-panel [scrollbar-color:rgb(var(--mute))_transparent] [scrollbar-width:thin]">
             <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-soft px-3 py-2">
               <input
                 type="checkbox"
@@ -292,27 +326,36 @@ const UploadCard: React.FC<{
               )}
             </ul>
           </div>
+          </div>
 
-          <Field label="Rate Effective Date">
-            <Input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-            />
-          </Field>
-          <Field label="Current Rate">
-            <Input
-              inputMode="decimal"
-              className="text-center"
-              value={currentRate}
-              onChange={(e) =>
-                setCurrentRate(e.target.value.replace(/[^\d.]/g, ""))
-              }
-            />
-          </Field>
+          <div className="min-w-0 space-y-5">
+            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
+              <Field label="Rate Effective Date">
+                <Input
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                />
+              </Field>
+              <Field label="Current Rate">
+                <Input
+                  inputMode="decimal"
+                  className="text-center"
+                  value={currentRate}
+                  onChange={(e) =>
+                    setCurrentRate(e.target.value.replace(/[^\d.]/g, ""))
+                  }
+                />
+              </Field>
+            </div>
+          </div>
         </div>
 
-        <div className="flex flex-wrap gap-x-10 gap-y-3">
+        <div
+          className="grid grid-cols-2 items-center gap-x-4 gap-y-3 sm:grid-cols-3 lg:grid-cols-6"
+          role="group"
+          aria-label="Milk type and shift"
+        >
           {MILK_TYPES.map((m) => (
             <Check
               key={m.code}
@@ -326,29 +369,22 @@ const UploadCard: React.FC<{
             checked={shiftWise}
             onChange={setShiftWise}
           />
-          {shiftWise && (
-            <div
-              className="flex items-center gap-x-8"
-              role="radiogroup"
-              aria-label="Shift"
-            >
-              {(Object.keys(SHIFT_CODE) as ShiftPick[]).map((k) => (
-                <label
-                  key={k}
-                  className="flex cursor-pointer items-center gap-2.5 text-sm font-semibold"
-                >
-                  <input
-                    type="radio"
-                    name="rate-shift"
-                    className="h-4 w-4 shrink-0 accent-brand"
-                    checked={shiftPick === k}
-                    onChange={() => setShiftPick(k)}
-                  />
-                  {k === "morning" ? "Morning" : "Evening"}
-                </label>
-              ))}
-            </div>
-          )}
+          {shiftWise &&
+            (Object.keys(SHIFT_CODE) as ShiftPick[]).map((k) => (
+              <label
+                key={k}
+                className="flex cursor-pointer items-center gap-2.5 text-sm font-semibold"
+              >
+                <input
+                  type="radio"
+                  name="rate-shift"
+                  className="h-4 w-4 shrink-0 accent-brand"
+                  checked={shiftPick === k}
+                  onChange={() => setShiftPick(k)}
+                />
+                {k === "morning" ? "Morning" : "Evening"}
+              </label>
+            ))}
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -534,8 +570,8 @@ const ShowRatesCard: React.FC<{
   const askUpdate = () => {
     if (!needChosen()) return;
     if (!target) return toast("Choose the target center", "warn");
-    if (!from || !to || from > to)
-      return toast("From Date must not be after To Date", "warn");
+    const rangeError = validateDateRange(from, to);
+    if (rangeError) return toast(rangeError, "warn");
     setAction("update");
   };
 
@@ -683,14 +719,14 @@ const ShowRatesCard: React.FC<{
             />
           </Field>
           <Field label="From Date">
-            <Input
+            <PastDateInput
               type="date"
               value={from}
               onChange={(e) => setFrom(e.target.value)}
             />
           </Field>
           <Field label="To Date">
-            <Input
+            <PastDateInput
               type="date"
               value={to}
               onChange={(e) => setTo(e.target.value)}
@@ -816,7 +852,10 @@ const RateMaster: React.FC = () => {
   const [savedCentreId, setSavedCentreId] = useState("");
   const [savedVersion, setSavedVersion] = useState(0);
   return (
-    <ReportPage title="Rate Master">
+    <ReportPage
+      title="Rate Master"
+      subtitle="Upload, view and send fat / SNF rate charts to your centres."
+    >
       <Reveal delay={0.05}>
         <UploadCard
           chart={chart}

@@ -3,8 +3,12 @@ import { useMemo, useState } from "react";
 import { Banknote, Search } from "lucide-react";
 import { Card, CardHeader } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
-import { Field, Input, Select } from "../../components/ui/Fields";
-import { DataTable, type Column } from "../../components/ui/DataTable";
+import { Field, Input } from "../../components/ui/Fields"; //Select
+import { PastDateInput } from "../../components/ui/PastDateInput";
+import {
+  DataTable,
+  type Column,
+} from "../../components/ui/DataTable";
 import { MilkLoader } from "../../components/MilkLoader";
 import {
   CardTitle,
@@ -15,14 +19,20 @@ import {
 } from "../../components/ReportKit";
 import { ErrorBlock } from "../../components/Widget";
 import { useCentreOptions } from "../../hooks/useCentres";
+import { usePlantScope } from "../../hooks/usePlantScope";
+import { PlantSelectField } from "../../components/ReportFilters";
 import {
   exportCSV,
   exportExcel,
   exportPDF,
   type ExportCol,
-} from "../../lib/export";
+} from "../../lib/portalExport";
 import { DEFAULT_PAGE_SIZE } from "../../lib/global";
-import { todayISO } from "../../lib/format";
+import {
+  exportBansiPaymentExcel,
+  isBansiUser,
+} from "../../lib/bansiPaymentExcel";
+import { todayISO, dmy } from "../../lib/format";
 import {
   getCashSummary,
   SUMMARY_TYPES,
@@ -30,6 +40,8 @@ import {
 } from "../../services/billing/cashPaymentSummary.api";
 import { ApiError } from "../../services/http/errors";
 import { pick, type Obj } from "../../services/utils/loose";
+import { validateDateRange, validatePastLimit } from "../../lib/dateRange";
+import { useToast } from "../../context/ToastContext";
 
 interface Row {
   raw: Obj;
@@ -80,7 +92,6 @@ const money = (n: number) =>
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
-const dmy = (s: string) => s.split("-").reverse().join("-");
 
 const numOf = (r: Row, names: string[]): number | null => {
   const t = get(r, names);
@@ -111,10 +122,14 @@ const payableOf = (r: Row): number | null => {
 };
 
 const CashPaymentSummary: React.FC = () => {
-  const options = useCentreOptions();
+  const allOptions = useCentreOptions();
+  // Plant/MCC Name: the VLC list shows only the centres of the picked plant ("All" = every centre).
+  // `allOptions` stays the full list, so names in an already shown result keep their labels.
+  const { plantOptions, plant, setPlant, belongs } = usePlantScope();
+  const options = allOptions.filter((o) => belongs(o.id));
   const today = todayISO();
 
-  const [type, setType] = useState<SummaryType>("farmer");
+  const [type, ] = useState<SummaryType>("farmer"); //setType
   const [picked, setPicked] = useState<string[]>([]);
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
@@ -133,16 +148,26 @@ const CashPaymentSummary: React.FC = () => {
   const [needle, setNeedle] = useState("");
 
   const allChecked = options.length > 0 && picked.length === options.length;
-  const range = !!from && !!to && from <= to;
+  const toast = useToast();
 
   const toggleAll = () => setPicked(allChecked ? [] : options.map((o) => o.id));
   const toggleOne = (id: string) =>
     setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
-  const labelOf = (id: string) => options.find((o) => o.id === id)?.label ?? id;
+  const labelOf = (id: string) =>
+    allOptions.find((o) => o.id === id)?.label ?? id;
+
+  const changePlant = (p: string) => {
+    setPlant(p);
+    // centres of another plant are no longer on screen, so they must not stay ticked
+    setPicked((s) => s.filter((id) => belongs(id, p)));
+  };
 
   const submit = async () => {
-    if (loading || !range || picked.length === 0) return;
+    if (loading || picked.length === 0) return;
+    // checked here (not by disabling the button) so a wrong date always gets a message
+    const rangeError = validateDateRange(from, to) ?? validatePastLimit(from);
+    if (rangeError) return toast(rangeError, "warn");
     const f = { type, ids: picked, from, to };
     setApplied(f);
     setLoading(true);
@@ -310,7 +335,7 @@ const CashPaymentSummary: React.FC = () => {
       { key: "sign", header: "Signature", value: () => "" },
     );
     return list;
-  }, [multi, isVlcType, options]);
+  }, [multi, isVlcType, allOptions]);
 
   const visible = useMemo(() => {
     const s = needle.trim().toLowerCase();
@@ -365,7 +390,121 @@ const CashPaymentSummary: React.FC = () => {
   const run = (kind: ExportKind) => {
     if (!applied) return;
     const name = `cash-payment-summary-${applied.from}-${applied.to}`;
-    if (kind === "xls") return exportExcel(name, exportCols, visible);
+    if (kind === "xls") {
+      if (isBansiUser()) {
+        // Bansi login: same sheet layout as the Bansi "All" collection Excel (VSP Name rows, centre totals, Total :)
+        const n = (r: Row, names: string[]) => numOf(r, names) ?? 0;
+        const vlcType = applied.type === "vlc";
+        void exportBansiPaymentExcel<Row>({
+          rows: visible,
+          from: applied.from,
+          to: applied.to,
+          fileLabel: vlcType
+            ? "Cash Payment Summary VLC"
+            : "Cash Payment Summary",
+          centreOf: (r) => r.station,
+          idOf: (r) => get(r, FIELDS.id),
+          nameOf: (r) => get(r, FIELDS.name),
+          centreLabel: (id: string) =>
+            allOptions.find((o) => o.id === id)?.plainLabel ?? labelOf(id), // Bansi sheet: unchanged (real centre id)
+          cols: [
+            {
+              header: "Cow Qty",
+              agg: "sum",
+              dec: 2,
+              value: (r) => n(r, FIELDS.cowQty),
+            },
+            {
+              header: "Buff Qty",
+              agg: "sum",
+              dec: 2,
+              value: (r) => n(r, FIELDS.buffQty),
+            },
+            {
+              header: "Total Qty",
+              agg: "sum",
+              dec: 2,
+              value: (r) => n(r, FIELDS.qty),
+            },
+            {
+              header: "Kg Fat",
+              agg: "sum",
+              dec: 2,
+              value: (r) => n(r, FIELDS.kgFat),
+            },
+            {
+              header: "Avg Fat",
+              agg: "wavg",
+              dec: 1,
+              value: (r) => n(r, FIELDS.fat),
+            },
+            {
+              header: "Kg SNF",
+              agg: "sum",
+              dec: 2,
+              value: (r) => n(r, FIELDS.kgSnf),
+            },
+            {
+              header: "Avg SNF",
+              agg: "wavg",
+              dec: 1,
+              value: (r) => n(r, FIELDS.snf),
+            },
+            {
+              header: "Avg Rate",
+              agg: "wavg",
+              dec: 2,
+              value: (r) => n(r, FIELDS.rate),
+            },
+            {
+              header: "Total Amount",
+              agg: "sum",
+              dec: 2,
+              value: (r) => n(r, FIELDS.amount),
+            },
+            {
+              header: "Incentive",
+              agg: "sum",
+              dec: 2,
+              value: (r) => partsOf(r, FIELDS.incentive) ?? 0,
+            },
+            {
+              header: "Transport",
+              agg: "sum",
+              dec: 2,
+              value: (r) => partsOf(r, FIELDS.transport) ?? 0,
+            },
+            {
+              header: "Milk Deposit",
+              agg: "sum",
+              dec: 2,
+              value: (r) => partsOf(r, FIELDS.deposit) ?? 0,
+            },
+            {
+              header: "Cattle Feed",
+              agg: "sum",
+              dec: 2,
+              value: (r) => n(r, FIELDS.cattleFeed),
+            },
+            {
+              header: "Advance",
+              agg: "sum",
+              dec: 2,
+              value: (r) => n(r, FIELDS.advance),
+            },
+            {
+              header: "Payable Amount",
+              agg: "sum",
+              dec: 2,
+              value: (r) => payableOf(r) ?? 0,
+            },
+          ],
+          weightIndex: 2,
+        }).catch(() => toast("The Excel file could not be created", "error"));
+        return;
+      }
+      return exportExcel(name, exportCols, visible);
+    }
     if (kind === "csv") return exportCSV(name, exportCols, visible);
 
     const lead = cols.findIndex((c) => c.sum);
@@ -396,7 +535,7 @@ const CashPaymentSummary: React.FC = () => {
             title={<CardTitle icon={Banknote}>Cash Payment Summary</CardTitle>}
           />
           <div className="grid gap-4 p-5 sm:grid-cols-2 sm:p-6 xl:grid-cols-4">
-            <Field label="Type">
+            {/* <Field label="Type">
               <Select
                 value={type}
                 onChange={(e) => setType(e.target.value as SummaryType)}
@@ -407,7 +546,13 @@ const CashPaymentSummary: React.FC = () => {
                   </option>
                 ))}
               </Select>
-            </Field>
+            </Field> */}
+
+            <PlantSelectField
+              value={plant}
+              onChange={changePlant}
+              options={plantOptions}
+            />
 
             <div className="min-w-0 sm:row-span-2 xl:row-span-1">
               <span className="mb-1.5 block text-sm font-semibold">
@@ -450,7 +595,7 @@ const CashPaymentSummary: React.FC = () => {
             </div>
 
             <Field label="From Date">
-              <Input
+              <PastDateInput
                 type="date"
                 value={from}
                 max={today}
@@ -465,7 +610,7 @@ const CashPaymentSummary: React.FC = () => {
                   : undefined
               }
             >
-              <Input
+              <PastDateInput
                 type="date"
                 value={to}
                 max={today}
@@ -473,12 +618,12 @@ const CashPaymentSummary: React.FC = () => {
               />
             </Field>
 
-            <div className="sm:col-span-2 xl:col-span-4">
+            <div className="sm:col-span-2 xl:col-span-5">
               <Button
                 className="w-full"
                 icon={<Search size={16} />}
                 loading={loading}
-                disabled={!range || picked.length === 0}
+                disabled={picked.length === 0}
                 onClick={() => void submit()}
               >
                 Submit
@@ -495,7 +640,7 @@ const CashPaymentSummary: React.FC = () => {
               count={visible.length}
               hideCount={loading || !!error}
               disabled={loading || !!error || visible.length === 0}
-              kinds={["xls", "pdf", "csv"]}
+              kinds={["xls", "pdf", "print", "csv"]}
               onExport={run}
               left={
                 <div className="w-56 max-w-full">

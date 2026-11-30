@@ -13,7 +13,11 @@ export default {
         ink: c('ink'),
         mute: c('mute'),
         brand: c('brand'),
+        'brand-ink': c('brand-ink'),
         deep: c('deep'),
+        'deep-ink': c('deep-ink'),
+        glow: c('glow'),
+        mix: c('mix'),
         cream: c('cream'),
         cow: c('cow'),
         buffalo: c('buffalo'),
@@ -29,8 +33,23 @@ export default {
       boxShadow: {
         lift: '0 1px 0 rgb(var(--line) / .6), 0 12px 32px -16px rgb(var(--deep) / .28)',
         pop: '0 24px 60px -20px rgb(var(--deep) / .45)',
+        card: '0 1px 0 rgb(var(--line) / .6), 0 12px 32px -16px rgb(var(--deep) / .28)',
       },
       keyframes: {
+        drip: {
+          '0%': { transform: 'translateY(0)', opacity: '0' },
+          '15%': { opacity: '1' },
+          '100%': { transform: 'translateY(46px)', opacity: '0' },
+        },
+        spin360: { to: { transform: 'rotate(360deg)' } },
+        pulseDot: {
+          '0%': { transform: 'scale(1)', opacity: '.55' },
+          '100%': { transform: 'scale(2.6)', opacity: '0' },
+        },
+        rise: {
+          from: { opacity: '0', transform: 'translateY(8px)' },
+          to: { opacity: '1', transform: 'translateY(0)' },
+        },
         wave: { to: { transform: 'translateX(-90px)' } },
         drift: { '0%,100%': { transform: 'translateY(0)' }, '50%': { transform: 'translateY(-10px)' } },
         ring: { '0%': { transform: 'scale(.6)', opacity: '.7' }, '100%': { transform: 'scale(2.2)', opacity: '0' } },
@@ -39,6 +58,10 @@ export default {
         drop: { '0%': { transform: 'translateY(-14px) scale(.6)', opacity: '0' }, '40%': { opacity: '1' }, '100%': { transform: 'translateY(16px) scale(1)', opacity: '0' } },
       },
       animation: {
+        drip: 'drip 1s ease-in infinite',
+        spin360: 'spin360 .6s linear infinite',
+        pulseDot: 'pulseDot 1.8s ease-out infinite',
+        rise: 'rise .35s ease-out both',
         wave: 'wave 5s linear infinite',
         'wave-slow': 'wave 9s linear infinite reverse',
         drift: 'drift 6s ease-in-out infinite',

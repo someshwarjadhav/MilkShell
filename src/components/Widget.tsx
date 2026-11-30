@@ -2,7 +2,7 @@ import type * as React from 'react';
 import type { ReactNode } from 'react';
 import { AlertTriangle, Info, RefreshCw } from 'lucide-react';
 import { Button } from './ui/Button';
-import { EmptyState } from './EmptyState';
+import { EmptyState } from './ui/EmptyState';
 import { cn } from '../lib/cn';
 import type { QueryState } from '../hooks/useQuery';
 

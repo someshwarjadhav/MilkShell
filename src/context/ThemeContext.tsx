@@ -28,6 +28,6 @@ export function useTheme() {
 export function useChartColors() {
   const { theme } = useTheme();
   return theme === 'dark'
-    ? { grid: '#1E3B4B', tick: '#86A4B2', panel: '#0F222D', ink: '#E2EEF4', brand: '#38BEC3', line: '#2A4B5D' }
-    : { grid: '#E1ECF0', tick: '#627D8C', panel: '#FFFFFF', ink: '#0E2A3A', brand: '#14969B', line: '#D6E2E8' };
+    ? { grid: '#1E3B4B', tick: '#86A4B2', panel: '#0F222D', ink: '#E2EEF4', brand: '#38BEC3', line: '#2A4B5D', cow: '#EEAA46', buffalo: '#8296E6', mix: '#54BE8E', ok: '#46BE87', danger: '#F06E6E', warn: '#EEAA46' }
+    : { grid: '#E1ECF0', tick: '#627D8C', panel: '#FFFFFF', ink: '#0E2A3A', brand: '#14969B', line: '#D6E2E8', cow: '#D68C1E', buffalo: '#5668B8', mix: '#34966C', ok: '#26A06A', danger: '#DA4E4E', warn: '#E09628' };
 }

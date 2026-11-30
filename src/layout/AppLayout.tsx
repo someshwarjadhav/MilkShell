@@ -5,9 +5,11 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import { CommandPalette } from './CommandPalette';
-import { PageLoader } from '../components/PageLoader';
+import { PageLoader } from '../components/ui/PageLoader';
 import { useData } from '../context/DataContext';
 import { flattenNav, useNav } from './nav';
+import { PlanExpiryPopup } from '../components/shared/storage/PlanExpiryPopup';
+import { preloadXlsx } from '../lib/exporters';
 
 const AppLayout: React.FC = () => {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('dhara-collapsed') === '1');
@@ -20,9 +22,16 @@ const AppLayout: React.FC = () => {
   useEffect(() => localStorage.setItem('dhara-collapsed', collapsed ? '1' : '0'), [collapsed]);
   useEffect(() => { setMobile(false); }, [pathname]);
 
+  // load the Excel library in the background once, so the first Excel click does not have to wait for it
+  useEffect(() => {
+    const idle = (window as unknown as { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback;
+    if (idle) idle(preloadXlsx);
+    else window.setTimeout(preloadXlsx, 1500);
+  }, []);
+
   useEffect(() => {
     const page = flattenNav(menu).find((l) => l.to === pathname);
-    document.title = page ? `${page.label} · Dhara Dairy` : 'Dhara Dairy';
+    document.title = pathname === '/storage-plan' ? 'Storage Plan · Dhara Dairy' : page ? `${page.label} · Dhara Dairy` : 'Dhara Dairy';
   }, [menu, pathname]);
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -67,6 +76,7 @@ const AppLayout: React.FC = () => {
         <footer className="px-6 pb-8 pt-2 text-center text-xs text-mute">{dairyName} · <Link to="/contact" className="font-semibold text-brand hover:underline">Contact support</Link></footer>
       </div>
       <CommandPalette open={palette} onClose={() => setPalette(false)} />
+      <PlanExpiryPopup />
     </div>
   );
 };

@@ -10,14 +10,15 @@ import { Field, Select } from '../components/ui/Fields';
 import { DataTable, type Column } from '../components/ui/DataTable';
 import { StatCard } from '../components/ui/StatCard';
 import { PageHeader } from '../components/ui/PageHeader';
-import { LoadingBlock, Notice } from '../components/Widget';
-import { vlccCode, vlccOption } from '../services/vlcc/names';
-import { addDays, farmerCode, fmtDate, inr, nf, todayISO } from '../lib/format';
-import { exportCSV, exportPDF, type ExportCol } from '../lib/export';
+import { Notice } from '../components/Widget';
+import { MilkLoader } from '../components/MilkLoader';
+import { vlccOption } from '../services/vlcc/names';
+import { addDays, fmtDate, inr, nf, todayISO } from '../lib/format';
+import { exportCSV, exportPDF, type ExportCol } from '../lib/portalExport';
 import { DEFAULT_PAGE_SIZE } from '../lib/global';
 import { KIND_META, type Kind } from '../services/utils/milk';
 import { isoFromTrdate } from '../services/utils/date';
-import { isLoadingQ, useSamples } from '../hooks/useSmartxData';
+import { isLoadingQ, useSamples } from '../hooks/useMilkData';
 import { Droplets, IndianRupee } from 'lucide-react';
 
 interface Cycle { start: string; end: string; label: string }
@@ -76,7 +77,7 @@ const Billing: React.FC = () => {
   const kinds = KINDS.filter((k) => bills.some((b) => b.liters[k] > 0));
 
   const cols: Column<Bill>[] = [
-    { key: 'f', header: 'Farmer', sort: (b) => b.name, cell: (b) => <div><p className="font-semibold">{b.name}</p><p className="text-xs text-mute">ID {farmerCode(b.farmerId)} · {vlccOption(b.vlccid)}</p></div> },
+    { key: 'f', header: 'Farmer', sort: (b) => b.name, cell: (b) => <div><p className="font-semibold">{b.name}</p><p className="text-xs text-mute">ID {b.farmerId} · {vlccOption(b.vlccid)}</p></div> },
     ...kinds.map<Column<Bill>>((k) => ({ key: k, header: `${KIND_META[k].label} L`, align: 'right', sort: (b) => b.liters[k], cell: (b) => (b.liters[k] ? nf(b.liters[k], 1) : '—') })),
     { key: 'total', header: 'Total L', align: 'right', sort: (b) => b.total, cell: (b) => nf(b.total, 1) },
     { key: 'gross', header: 'Amount payable', align: 'right', sort: (b) => b.gross, cell: (b) => <span className="font-bold">{inr(b.gross, 2)}</span> },
@@ -85,7 +86,7 @@ const Billing: React.FC = () => {
   ];
 
   const ex: ExportCol<Bill>[] = [
-    { header: 'Farmer ID', value: (b) => farmerCode(b.farmerId) }, { header: 'VLC', value: (b) => vlccCode(b.vlccid) }, { header: 'Farmer', value: (b) => b.name },
+    { header: 'Farmer ID', value: (b) => b.farmerId }, { header: 'VLC', value: (b) => b.vlccid }, { header: 'Farmer', value: (b) => b.name },
     ...KINDS.map<ExportCol<Bill>>((k) => ({ header: `${KIND_META[k].label} litres`, value: (b) => Math.round(b.liters[k] * 10) / 10 })),
     { header: 'Amount payable', value: (b) => Math.round(b.gross * 100) / 100 },
   ];
@@ -108,17 +109,17 @@ const Billing: React.FC = () => {
       <Card>
         <CardHeader title="Billing cycle" action={<div className="w-full sm:w-72"><Field label="Cycle"><Select value={idx} onChange={(e) => setIdx(Number(e.target.value))}>{list.map((c, i) => <option key={c.start} value={i}>{c.label}{i === 0 ? ' (running)' : ''}</option>)}</Select></Field></div>} />
         <Notice q={q} />
-        <div className="mt-3">{isLoadingQ(q) ? <LoadingBlock height="h-64" q={q} /> : <DataTable columns={cols} rows={bills} rowKey={(b) => b.key} pageSize={DEFAULT_PAGE_SIZE} pageSizes={[10, 25, 50, 100, 250]} onRowClick={(b) => setSlip(b)} empty={<p className="px-6 py-10 text-center text-sm text-mute">No milk was collected in this cycle.</p>} />}</div>
+        <div className="mt-3">{isLoadingQ(q) ? <MilkLoader label="Loading bills…" /> : <DataTable columns={cols} rows={bills} rowKey={(b) => b.key} pageSize={DEFAULT_PAGE_SIZE} pageSizes={[10, 25, 50, 100, 250]} onRowClick={(b) => setSlip(b)} empty={<p className="px-6 py-10 text-center text-sm text-mute">No milk was collected in this cycle.</p>} />}</div>
       </Card>
 
       <Modal open={!!slip} onClose={() => setSlip(null)} title="Payslip" subtitle={slip ? cycle.label : ''}
         footer={slip && <>
           <Button variant="ghost" onClick={() => setPaid((p) => { const n = new Set(p); n.has(pk(slip)) ? n.delete(pk(slip)) : n.add(pk(slip)); return n; })}>{paid.has(pk(slip)) ? 'Mark as due' : 'Mark as paid'}</Button>
-          <Button icon={<Printer size={15} />} onClick={() => exportPDF(`Payslip ${slip.name} ${cycle.start}`, [{ header: 'Item', value: (r: [string, string]) => r[0] }, { header: 'Amount', value: (r: [string, string]) => r[1] }], [...KINDS.filter((k) => slip.liters[k] > 0).map((k): [string, string] => [`${KIND_META[k].label} ${nf(slip.liters[k], 1)} L`, '']), ['Amount payable', inr(slip.gross, 2)]])}>Print</Button>
+          <Button variant="print" icon={<Printer size={15} />} onClick={() => exportPDF(`Payslip ${slip.name} ${cycle.start}`, [{ header: 'Item', value: (r: [string, string]) => r[0] }, { header: 'Amount', value: (r: [string, string]) => r[1] }], [...KINDS.filter((k) => slip.liters[k] > 0).map((k): [string, string] => [`${KIND_META[k].label} ${nf(slip.liters[k], 1)} L`, '']), ['Amount payable', inr(slip.gross, 2)]])}>Print</Button>
         </>}>
         {slip && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between"><div><p className="font-display text-xl font-extrabold">{slip.name}</p><p className="text-sm text-mute">Farmer {farmerCode(slip.farmerId)} · {vlccOption(slip.vlccid)}{slip.village ? ` · ${slip.village}` : ''}</p></div><Badge tone={paid.has(pk(slip)) ? 'ok' : 'warn'} dot>{paid.has(pk(slip)) ? 'Paid' : 'Due'}</Badge></div>
+            <div className="flex items-center justify-between"><div><p className="font-display text-xl font-extrabold">{slip.name}</p><p className="text-sm text-mute">Farmer {slip.farmerId} · {vlccOption(slip.vlccid)}{slip.village ? ` · ${slip.village}` : ''}</p></div><Badge tone={paid.has(pk(slip)) ? 'ok' : 'warn'} dot>{paid.has(pk(slip)) ? 'Paid' : 'Due'}</Badge></div>
             <ul className="divide-y divide-line/70 rounded-2xl border border-line">
               {KINDS.filter((k) => slip.liters[k] > 0).map((k) => (<li key={k} className="flex justify-between px-4 py-3 text-sm"><span className="font-semibold">{KIND_META[k].label} milk</span><span className="tnum">{nf(slip.liters[k], 1)} L</span></li>))}
               <li className="flex justify-between bg-soft px-4 py-4"><span className="font-bold">Amount payable</span><span className="font-display text-2xl font-extrabold tnum">{inr(slip.gross, 2)}</span></li>

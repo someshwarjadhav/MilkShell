@@ -1,4 +1,4 @@
-import type { VlccRow } from './vlcc.mapper.ts';
+import type { VlccRow } from './vlcc.mapper';
 
 export interface Center {
   id: string;

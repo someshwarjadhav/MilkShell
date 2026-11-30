@@ -1,19 +1,20 @@
 import type * as React from 'react';
 import { Link } from 'react-router-dom';
-import { MilkCan } from '../components/Illustrations';
-import { Button } from '../components/ui/Button';
+import { Compass } from 'lucide-react';
 
-const NotFound: React.FC = () => {
-  return (
-    <div className="grid min-h-[60vh] place-items-center text-center">
-      <div className="flex flex-col items-center gap-3">
-        <MilkCan size={96} className="animate-drift" />
-        <h1 className="font-display text-5xl font-extrabold">Page spilled</h1>
-        <p className="max-w-sm text-mute">This address does not exist. Go back to the dashboard to pick up where you left off.</p>
-        <Link to="/"><Button>Back to dashboard</Button></Link>
-      </div>
+const NotFound: React.FC = () => (
+  <div className="grid min-h-[55vh] place-items-center px-4 text-center">
+    <div className="max-w-sm">
+      <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-brand/10 text-brand">
+        <Compass size={26} aria-hidden />
+      </span>
+      <h1 className="mt-4 font-display text-2xl font-bold">Page not found</h1>
+      <p className="mt-2 text-sm text-mute">That address does not match any Dhara Dairy page. Check the menu or go back to the dashboard.</p>
+      <Link to="/" className="mt-5 inline-flex h-10 items-center rounded-xl bg-brand px-4 text-sm font-semibold text-brand-ink hover:brightness-110">
+        Back to dashboard
+      </Link>
     </div>
-  );
-};
+  </div>
+);
 
 export default NotFound;

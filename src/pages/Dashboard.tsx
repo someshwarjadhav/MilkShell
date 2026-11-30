@@ -1,6 +1,42 @@
 import type * as React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
+import {
+  ArrowDownRight,
+  ArrowRight,
+  ArrowUpRight,
+  Banknote,
+  CalendarDays,
+  Clock,
+  Droplets,
+  FlaskConical,
+  Gauge,
+  type LucideIcon,
+  Milk,
+  Users,
+  Warehouse,
+  Sunrise,
+  Sunset,
+} from "lucide-react";
+import { useAuth } from "../context/AuthContext";
+import {
+  fmtDateLong,
+  greeting,
+  initials,
+  longDate,
+  nf,
+  pct,
+  rupees,
+} from "../lib/shared/format";
+import { PastDateInput } from "../components/ui/PastDateInput";
+import { earliestPastDate, todayISO } from "../lib/dateRange";
+import { type CentreRow, type MilkKind, type SupplierRow } from "../types/dairy";
+import type { CollectionEntry } from "../data/farmerCollection";
+import type { Summary } from "../data/dairy";
+import { Tanker } from "../components/shared/brand/Tanker";
+import { Sparkline } from "../components/shared/charts/Sparkline";
+import { useChartColors } from "../context/ThemeContext";
+import { cn } from "../lib/cn";
 import {
   Area,
   AreaChart,
@@ -8,6 +44,8 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  Line,
+  LineChart,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -15,866 +53,1239 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import {
-  CalendarDays,
-  Droplets,
-  FlaskConical,
-  IndianRupee,
-  RefreshCw,
-  Users,
-  Beaker,
-  Info,
-} from "lucide-react";
-import { useChartColors } from "../context/ThemeContext";
-import { useToast } from "../context/ToastContext";
-import { useAuth } from "../context/AuthContext";
-import { Card, CardHeader } from "../components/ui/Card";
-import { Button } from "../components/ui/Button";
-import { StatCard } from "../components/ui/StatCard";
-import { Segmented, Select } from "../components/ui/Fields";
-import { Badge } from "../components/ui/Badge";
-import { DataTable, type Column } from "../components/ui/DataTable";
-import { MilkTank } from "../components/MilkTank";
-import { KindChip, KindDot } from "../components/KindChip";
-import { ChartTip } from "../components/ChartTip";
-import { LoadingBlock, QueryBoundary } from "../components/Widget";
-import { MILK_META } from "../lib/milk";
-import type { MilkType } from "../types";
-import { addDays, fmtDate, fmtShort, nf, todayISO } from "../lib/format";
-import { KIND_META, type Kind } from "../services/utils/milk";
-import {
-  buildTrend,
-  mapTop,
-  type TopSupplier,
-} from "../services/mappers/dashboard.mapper";
-import { farmerTotals, mapFarmers } from "../services/mappers/farmer.mapper";
-import { mapVlcc, totalsOf } from "../services/mappers/vlcc.mapper";
-import { fetchFarmerCollection } from "../services/farmer/farmer.api";
-import {
-  fetchLineChart,
-  fetchTopSuppliers,
-} from "../services/dashboard/dashboard.api";
-import { fetchVlccCollection } from "../services/vlcc/vlcc.api";
-import { getSession } from "../services/session";
-import { vlccCode, vlccName } from "../services/vlcc/names";
-import { buildCenters } from "../services/mappers/center.mapper";
-import { sampleDayCheck } from "../dev/selfcheck";
-import { refetchAll, useQuery, type QueryState } from "../hooks/useQuery";
-import type {
-  RawFarmerRow,
-  RawLinePoint,
-  RawTopSupplier,
-  RawVlccRow,
-} from "../services/types/raw";
+import { Panel } from "../components/ui/Panel";
+import { ChartTip } from "../components/ui/ChartTip";
+import { KIND_BG, KIND_LABEL, KindChip } from "../components/ui/KindChip";
+import { Badge, type Tone } from "../components/ui/Badge";
+import { useDashboardData } from "../hooks/useDashboardData";
+import { ALL_CENTRES, useTrendData } from "../hooks/useTrendData";
+import { useCentreOptions } from "../hooks/useCentres";
+import { Select } from "../components/ui/Select";
+import { Segmented } from "../components/ui/Segmented";
+import { Pagination } from "../components/ui/Pagination";
+import { usePagination } from "../hooks/usePagination";
+import { hasRoute, useNav } from "../layout/nav";
+import { SHIFT_WINDOW, currentShift, type ShiftName } from "../lib/shift";
+import type { TodayCentre } from "../hooks/useDashboardData";
+import { VlccStatusModal } from "../components/VlccStatusModal";
 
-const isLoading = (q: QueryState<unknown>) =>
-  q.status === "loading" || (q.fetching && q.rows.length === 0);
-const errorOf = (q: QueryState<unknown>) =>
-  q.status === "error"
-    ? (q.error?.message ?? "This data could not be loaded.")
-    : undefined;
+const litreTick = (v: number) =>
+  v >= 1000 ? `${+(v / 1000).toFixed(1)}k` : String(Math.round(v));
 
-type RangeKey = "1" | "10" | "20" | "30";
-const RANGE_OPTIONS: { value: RangeKey; label: string }[] = [
-  { value: "1", label: "Today" },
-  { value: "10", label: "10 days" },
-  { value: "20", label: "20 days" },
-  { value: "30", label: "30 days" },
+const SHIFT_OPTIONS = [
+  { value: "Morning", label: "Morning" },
+  { value: "Evening", label: "Evening" },
 ];
 
-const Dashboard: React.FC = () => {
+const periodText = (date: string, shift: string) =>
+  `${date === todayISO() ? "today" : fmtDateLong(date)}, ${shift} shift`;
+const previousText = () => "previous day";
+
+const useFirstAllowedRoute = (candidates: string[]): string | null => {
+  const sections = useNav();
+  return candidates.find((r) => hasRoute(sections, r)) ?? null;
+};
+
+const ViewAll: React.FC<{ to: string | null }> = ({ to }) =>
+  to ? (
+    <Link
+      to={to}
+      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-brand transition hover:bg-brand/10"
+    >
+      View all
+      <ArrowRight size={13} aria-hidden />
+    </Link>
+  ) : null;
+
+const DatePick: React.FC<{
+  value: string;
+  onChange: (date: string) => void;
+  label: string;
+  className?: string;
+}> = ({ value, onChange, label, className }) => {
+  const newest = todayISO();
+  const oldest = earliestPastDate();
+  return (
+    <div className={cn("relative", className)}>
+      <CalendarDays
+        size={15}
+        aria-hidden
+        className="pointer-events-none absolute left-3 top-1/2 z-[1] -translate-y-1/2 text-mute"
+      />
+      <PastDateInput
+        value={value}
+        max={newest}
+        aria-label={label}
+        className="h-10 pl-9 pr-2 text-sm font-semibold"
+        onChange={(e) => {
+          const v = e.target.value;
+          if (v && v >= oldest && v <= newest) onChange(v);
+        }}
+      />
+    </div>
+  );
+};
+
+interface HeaderProps {
+  date: string;
+  shift: ShiftName;
+  centre: string;
+  onDate: (date: string) => void;
+  onShift: (shift: ShiftName) => void;
+  onCentre: (centre: string) => void;
+}
+
+const DashboardHeader: React.FC<HeaderProps> = ({
+  date,
+  shift,
+  centre,
+  onDate,
+  onShift,
+  onCentre,
+}) => {
   const { user } = useAuth();
-  const toast = useToast();
+  const centres = useCentreOptions();
+  return (
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-3 sm:mb-6">
+      <div className="min-w-0">
+        <p className="flex items-center gap-2 text-sm text-mute">
+          <CalendarDays size={15} aria-hidden />
+          {longDate()}
+        </p>
+        <h1 className="mt-1 font-display text-2xl font-bold leading-tight sm:text-3xl">
+          {greeting()}, {user?.name.split(" ")[0] ?? "there"}
+        </h1>
+      </div>
+      <div
+        role="group"
+        aria-label="Report centre, date and shift"
+        className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-end sm:gap-3"
+      >
+        <div className="col-span-2 min-w-0 sm:col-span-1 sm:w-56">
+          <span className="mb-1 block text-xs font-semibold text-mute">
+            Centre
+          </span>
+          <Select
+            label="Centre"
+            value={centre}
+            onChange={onCentre}
+            options={[
+              { value: ALL_CENTRES, label: "All" },
+              ...centres.map((c) => ({ value: c.id, label: c.label })),
+            ]}
+          />
+        </div>
+        <div className="min-w-0 sm:w-48">
+          <span className="mb-1 block text-xs font-semibold text-mute">
+            Date
+          </span>
+
+          <DatePick value={date} onChange={onDate} label="Report date" />
+        </div>
+        <div className="min-w-0 sm:w-40">
+          <span className="mb-1 block text-xs font-semibold text-mute">
+            Shift
+          </span>
+          <Select
+            value={shift}
+            onChange={(v) => onShift(v as ShiftName)}
+            options={SHIFT_OPTIONS}
+            label="Shift"
+            icon={
+              shift === "Morning" ? (
+                <Sunrise size={15} aria-hidden />
+              ) : (
+                <Sunset size={15} aria-hidden />
+              )
+            }
+          />
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const IntakeHero: React.FC<{
+  today: {
+    litres: number;
+    target: number;
+    percent: number;
+    remaining: number;
+    shift: "Morning" | "Evening";
+    shiftState: string;
+    farmersPoured: number;
+  };
+  todayCentres?: TodayCentre[];
+  todayDate?: string;
+  loading?: boolean;
+}> = ({ today, todayCentres = [], todayDate = "", loading }) => {
+  const [statusOpen, setStatusOpen] = useState(false);
+  const isToday = todayDate === todayISO();
+  return (
+    <section
+      aria-label="Milk intake"
+      className="relative min-w-0 overflow-hidden rounded-2xl border border-line text-white shadow-card"
+      style={{
+        background:
+          "linear-gradient(145deg, rgb(var(--deep) / .84) 0%, rgb(var(--deep) / .84) 45%, rgb(var(--brand) / .5) 160%)",
+      }}
+    >
+      <div
+        className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-glow/30 blur-3xl"
+        aria-hidden
+      />
+      <div
+        className="grid-dots pointer-events-none absolute inset-0 opacity-50"
+        aria-hidden
+      />
+
+      <div className="relative grid gap-2 p-5 sm:p-6 md:grid-cols-2 md:items-center xl:grid-cols-1">
+        <div>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
+                today.shift === "Morning"
+                  ? "bg-amber-300/20 text-amber-200 ring-1 ring-amber-300/40"
+                  : "bg-indigo-300/20 text-indigo-100 ring-1 ring-indigo-300/40"
+              }`}
+            >
+              {today.shift === "Morning" ? (
+                <Sunrise size={13} aria-hidden />
+              ) : (
+                <Sunset size={13} aria-hidden />
+              )}
+              {today.shift} shift
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-xs text-white/70">
+              <span
+                className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400"
+                aria-hidden
+              />
+              {today.shiftState}
+            </span>
+          </div>
+          <p className="text-sm font-medium text-white/70">
+            {isToday
+              ? "Milk received today"
+              : `Milk received on ${fmtDateLong(todayDate)}`}
+          </p>
+          <p className="tnum mt-1 font-display text-4xl font-extrabold leading-none sm:text-5xl">
+            <button
+              type="button"
+              onClick={() => setStatusOpen(true)}
+              aria-haspopup="dialog"
+              title="View VLCC collection status"
+              className="cursor-pointer rounded-lg text-left underline decoration-white/35 decoration-dotted decoration-2 underline-offset-[10px] transition hover:decoration-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white/70"
+            >
+              {nf(today.litres)}
+              <span className="ml-1.5 text-xl font-semibold text-white/60">
+                L
+              </span>
+            </button>
+          </p>
+          <p className="mt-2 text-sm text-white/70">
+            {today.target
+              ? `${nf(today.percent, 0)}% of the ${nf(today.target)} L daily target`
+              : "Daily target is not exposed by the portal API"}
+          </p>
+
+          <dl className="mt-5 grid grid-cols-3 gap-2 text-sm md:grid-cols-1 xl:grid-cols-3">
+            <div className="min-w-0 rounded-xl bg-white/8 px-3 py-2.5">
+              <dt className="flex items-start gap-1.5 text-[11px] text-white/60">
+                <Clock
+                  size={13}
+                  className="mt-px shrink-0 text-glow"
+                  aria-hidden
+                />
+                <span className="leading-tight">Shift time</span>
+              </dt>
+              <dd className="mt-1 text-[13px] leading-tight font-semibold sm:text-sm">
+                {SHIFT_WINDOW[today.shift]}
+              </dd>
+            </div>
+            <div className="min-w-0 rounded-xl bg-white/8 px-3 py-2.5">
+              <dt className="flex items-start gap-1.5 text-[11px] text-white/60">
+                <Users
+                  size={13}
+                  className="mt-px shrink-0 text-glow"
+                  aria-hidden
+                />
+                <span className="leading-tight">Farmers poured</span>
+              </dt>
+              <dd className="tnum mt-1 text-[13px] font-semibold sm:text-sm">
+                {nf(today.farmersPoured)}
+              </dd>
+            </div>
+            <div className="min-w-0 rounded-xl bg-white/8 px-3 py-2.5">
+              <dt className="flex items-start gap-1.5 text-[11px] text-white/60">
+                <Gauge
+                  size={13}
+                  className="mt-px shrink-0 text-glow"
+                  aria-hidden
+                />
+                <span className="leading-tight">Still to receive</span>
+              </dt>
+              <dd className="tnum mt-1 text-[13px] font-semibold sm:text-sm">
+                {nf(today.remaining)} L
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        <div className="mx-auto w-full max-w-[560px] pt-2">
+          <Tanker
+            percent={today.percent}
+            caption={today.target ? "of daily target" : "target not configured"}
+          />
+        </div>
+      </div>
+      <VlccStatusModal
+        open={statusOpen}
+        onClose={() => setStatusOpen(false)}
+        collected={todayCentres}
+        date={todayDate}
+        shift={today.shift}
+        loading={loading}
+      />
+    </section>
+  );
+};
+
+interface KpiProps {
+  summary: Summary;
+  centres: CentreRow[];
+  period: string;
+}
+
+interface Tile {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  value: string;
+  unit?: string;
+  delta?: number;
+  spark?: number[];
+  color: string;
+  extra?: React.ReactNode;
+}
+
+const Delta: React.FC<{ value: number }> = ({ value }) => {
+  const up = value >= 0;
+  const Icon = up ? ArrowUpRight : ArrowDownRight;
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-0.5 text-xs font-semibold",
+        up ? "text-ok" : "text-danger",
+      )}
+    >
+      <Icon size={13} aria-hidden />
+      {pct(value)}
+    </span>
+  );
+};
+
+const KpiMosaic: React.FC<KpiProps> = ({ summary, centres, period }) => {
   const cc = useChartColors();
-  // like SmartX: Today first, then the last 10 / 20 / 30 days
-  const [range, setRange] = useState<"1" | "10" | "20" | "30">("1");
-  const [center, setCenter] = useState<string>("ALL");
-  const today = todayISO();
-  const ids = getSession()?.vlccIds ?? [];
-  const idKey = ids.join(",");
-  // Period picked at the top: 1 = today (or the latest day with milk), else the last N days up to today.
-  const rangeNum = Number(range);
-  const isRange = rangeNum > 1;
-  const rangeFrom = addDays(today, -(rangeNum - 1));
+  const active = centres.filter((c) => c.status === "active").length;
 
-  const lineQ = useQuery<RawLinePoint>(`line:${idKey}`, (emit) =>
-    fetchLineChart(ids, emit, 1),
-  );
-
-  const centerLineQ = useQuery<RawLinePoint>(
-    center === "ALL" ? null : `line:${center}`,
-    (emit) => fetchLineChart([center], emit, 0),
-  );
-  const chartQ = center === "ALL" ? lineQ : centerLineQ;
-  const topQ = useQuery<RawTopSupplier>(`top:${idKey}`, (emit) =>
-    fetchTopSuppliers(ids, emit, 2),
-  );
-
-  const vlccToday = useQuery<RawVlccRow>(
-    `vlcc:${today}:${today}:Z:ALL:${idKey}`,
-    (emit) =>
-      fetchVlccCollection(
-        {
-          from: today,
-          to: today,
-          shift: "Z",
-          milk: "ALL",
-          vlccIds: ids,
-          priority: 0,
-        },
-        emit,
-      ),
-  );
-  const todayHasMilk = useMemo(
-    () => mapVlcc(vlccToday.rows).some((r) => r.liter > 0),
-    [vlccToday.rows],
-  );
-  const todayDone =
-    (vlccToday.status === "ready" && !vlccToday.fetching) ||
-    vlccToday.status === "error";
-  const needFallback = todayDone && !todayHasMilk;
-
-  const trend30 = useMemo(
-    () => buildTrend(lineQ.rows, today, 30),
-    [lineQ.rows, today],
-  );
-  const latest = useMemo(
-    () => [...trend30.days].reverse().find((d) => d.total > 0)?.date,
-    [trend30],
-  );
-
-  const lineSettled =
-    (lineQ.status === "ready" && (!lineQ.fetching || lineQ.stale)) ||
-    lineQ.status === "error";
-  const day: string | null = !needFallback
-    ? today
-    : lineSettled
-      ? (latest ?? today)
-      : null;
-  const pending = day === null;
-  const isToday = day === today;
-  const when = isRange
-    ? `in last ${rangeNum} days`
-    : isToday || !day
-      ? "today"
-      : `on ${fmtShort(day)}`;
-
-  const vlccPrev = useQuery<RawVlccRow>(
-    day && day !== today ? `vlcc:${day}:${day}:Z:ALL:${idKey}` : null,
-    (emit) =>
-      fetchVlccCollection(
-        {
-          from: day!,
-          to: day!,
-          shift: "Z",
-          milk: "ALL",
-          vlccIds: ids,
-          priority: 0,
-        },
-        emit,
-      ),
-  );
-  const vlccRangeQ = useQuery<RawVlccRow>(
-    isRange ? `vlcc:${rangeFrom}:${today}:Z:ALL:${idKey}` : null,
-    (emit) =>
-      fetchVlccCollection(
-        {
-          from: rangeFrom,
-          to: today,
-          shift: "Z",
-          milk: "ALL",
-          vlccIds: ids,
-          priority: 0,
-        },
-        emit,
-      ),
-  );
-  const vlccDayQ: QueryState<RawVlccRow> = pending
-    ? { ...vlccToday, status: "loading", rows: [] }
-    : day === today
-      ? vlccToday
-      : vlccPrev;
-  const vlccQ: QueryState<RawVlccRow> = isRange ? vlccRangeQ : vlccDayQ;
-  const farmerQ = useQuery<RawFarmerRow>(
-    isRange
-      ? `farmer:${rangeFrom}:${today}:Z:ALL:${idKey}`
-      : day
-        ? `farmer:${day}:${day}:Z:ALL:${idKey}`
-        : null,
-    (emit) =>
-      fetchFarmerCollection(
-        {
-          from: isRange ? rangeFrom : day!,
-          to: isRange ? today : day!,
-          shift: "Z",
-          milk: "ALL",
-          vlccIds: ids,
-          priority: 2,
-        },
-        emit,
-      ),
-  );
-
-  const vlccRows = useMemo(() => mapVlcc(vlccQ.rows), [vlccQ.rows]);
-  const t = useMemo(() => totalsOf(vlccRows), [vlccRows]);
-  const farmerRows = useMemo(() => mapFarmers(farmerQ.rows), [farmerQ.rows]);
-  const farmers = useMemo(() => farmerTotals(farmerRows).farmers, [farmerRows]);
-
-  useEffect(() => {
-    if (!import.meta.env.DEV || vlccQ.fetching || farmerQ.fetching) return;
-    const res = sampleDayCheck(vlccRows, farmerRows);
-    if (res)
-      console.table(
-        res.map((r) => ({
-          check: r.name,
-          expected: r.expected,
-          actual: Number(r.actual.toFixed(2)),
-          result: r.ok ? "PASS" : "FAIL",
-        })),
-      );
-  }, [vlccRows, farmerRows, vlccQ.fetching, farmerQ.fetching]);
-  const trend = useMemo(
-    // "Today" shows the day the cards above show (today, or the latest day with milk when nothing came in yet)
-    () => buildTrend(chartQ.rows, range === "1" ? (day ?? today) : today, Number(range)),
-    [chartQ.rows, today, range, day],
-  );
-  const centers = useMemo(
-    () => buildCenters(ids, getSession()?.vlccNames ?? {}, vlccRows),
-    [idKey, vlccRows],
-  );
-  const centerLabel =
-    center === "ALL"
-      ? "All centres"
-      : (centers.find((c) => c.id === center)?.label ?? center);
-  const top = useMemo(() => mapTop(topQ.rows, 10), [topQ.rows]);
-
-  const target = useMemo(() => {
-    const last14 = trend30.days.slice(-15, -1);
-    const avg =
-      last14.reduce((a, p) => a + Math.max(0, p.total), 0) /
-      Math.max(1, last14.length);
-    return Math.round(avg / 50) * 50;
-  }, [trend30]);
-  const usual = target * (isRange ? rangeNum : 1);
-  const fill = usual ? Math.min(100, (t.liter / usual) * 100) : 0;
-
-  // This dairy collects cow, buffalo and mix milk only (no goat).
-  const kinds: Kind[] = ["cow", "buffalo", "mix"];
-  const donut = (["cow", "buffalo", "mix"] as Kind[])
-    .filter((k) => t.byKind[k] > 0)
-    .map((k) => ({
-      name: KIND_META[k].label,
-      value: Math.round(t.byKind[k]),
-      color: KIND_META[k].hex,
-    }));
-
-  const shiftBars = useMemo(() => {
-    const list: Kind[] = ["cow", "buffalo", "mix"];
-    return list.map((k) => ({
-      name: KIND_META[k].label,
-      morning: Math.round(
-        vlccRows
-          .filter((r) => r.milk === k && r.shift === "Morning")
-          .reduce((a, r) => a + r.liter, 0),
-      ),
-      evening: Math.round(
-        vlccRows
-          .filter((r) => r.milk === k && r.shift === "Evening")
-          .reduce((a, r) => a + r.liter, 0),
-      ),
-    }));
-  }, [vlccRows]);
-
-  const centres = useMemo(() => {
-    const byId = new Map<string, { name: string; liter: number }>();
-    const known = getSession()?.vlccNames ?? {};
-    ids.forEach((id) =>
-      byId.set(id, {
-        name: vlccName(id) || known[id] || `VLC ${vlccCode(id)}`,
-        liter: 0,
-      }),
-    );
-    for (const r of vlccRows) {
-      const c = byId.get(r.vlccid) ?? {
-        name: vlccName(r.vlccid) || known[r.vlccid] || `VLC ${vlccCode(r.vlccid)}`,
-        liter: 0,
-      };
-      if (r.village) c.name = r.village;
-      c.liter += r.liter;
-      byId.set(r.vlccid, c);
-    }
-    return [...byId.entries()].map(([id, c]) => ({ id, ...c }));
-  }, [vlccRows, idKey]);
-  const maxCentre = Math.max(1, ...centres.map((c) => c.liter));
-
-  const hour = new Date().getHours();
-  const greet =
-    hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-  const vlccLoading = isLoading(vlccQ);
-  const vlccError = errorOf(vlccQ);
-
-  const cols: Column<TopSupplier>[] = [
+  const tiles: Tile[] = [
     {
-      key: "rank",
-      header: "Sr No",
-      cell: (r) => (
-        <span className="font-bold text-mute">{top.indexOf(r) + 1}</span>
-      ),
-      className: "w-10",
+      id: "litres",
+      label: "Milk received",
+      icon: Milk,
+      value: nf(summary.litres.value),
+      unit: "L",
+      delta: summary.litres.delta,
+      spark: summary.litres.spark,
+      color: cc.brand,
     },
     {
-      key: "name",
-      header: "Farmer",
-      sort: (r) => r.farmerName,
-      cell: (r) => (
-        <div>
-          <p className="font-semibold">{r.farmerName}</p>
-          <p className="text-xs text-mute">ID {r.farmerId}</p>
+      id: "fat",
+      label: "Average fat",
+      icon: Droplets,
+      value: nf(summary.fat.value, 2),
+      unit: "%",
+      delta: summary.fat.delta,
+      spark: summary.fat.spark,
+      color: cc.cow,
+    },
+    {
+      id: "snf",
+      label: "Average SNF",
+      icon: FlaskConical,
+      value: nf(summary.snf.value, 2),
+      unit: "%",
+      delta: summary.snf.delta,
+      spark: summary.snf.spark,
+      color: cc.mix,
+    },
+    {
+      id: "farmers",
+      label: "Farmers per day",
+      icon: Users,
+      value: nf(summary.farmers.value),
+      delta: summary.farmers.delta,
+      spark: summary.farmers.spark,
+      color: cc.buffalo,
+    },
+    {
+      id: "amount",
+      label: "Payable to farmers",
+      icon: Banknote,
+      value: rupees(summary.amount.value),
+      delta: summary.amount.delta,
+      spark: summary.amount.spark,
+      color: cc.ok,
+    },
+    {
+      id: "centres",
+      label: "Centres active now",
+      icon: Warehouse,
+      value: String(active),
+      unit: `of ${centres.length}`,
+      color: cc.brand,
+      extra: (
+        <div className="mt-3 flex gap-1" aria-hidden>
+          {centres.map((c) => (
+            <span
+              key={c.id}
+              className={cn(
+                "h-1.5 flex-1 rounded-full",
+                c.status === "active"
+                  ? "bg-ok"
+                  : c.status === "slow"
+                    ? "bg-warn"
+                    : "bg-danger",
+              )}
+            />
+          ))}
         </div>
       ),
-    },
-    {
-      key: "village",
-      header: "Village",
-      sort: (r) => r.village,
-      cell: (r) => r.village,
-    },
-    {
-      key: "milk",
-      header: "Milk",
-      cell: (r) => <KindChip kind={r.milk} label={r.milkLabel} compact />,
-    },
-    {
-      key: "liter",
-      header: "Litres",
-      align: "right",
-      sort: (r) => r.liter,
-      cell: (r) => <span className="font-bold">{nf(r.liter, 1)}</span>,
-    },
-    {
-      key: "fat",
-      header: "Fat",
-      align: "right",
-      sort: (r) => r.fat,
-      cell: (r) => r.fat.toFixed(2),
-    },
-    {
-      key: "snf",
-      header: "SNF",
-      align: "right",
-      sort: (r) => r.snf,
-      cell: (r) => r.snf.toFixed(2),
     },
   ];
 
-  // Day + date shown above the greeting (e.g. "Friday, 13 November 2026")
-  const now = new Date();
-  const dayDate = `${now.toLocaleDateString("en-IN", { weekday: "long" })}, ${now.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}`;
+  return (
+    <section
+      aria-label={`Key numbers, ${period}`}
+      className="h-full min-w-0 overflow-hidden rounded-2xl border border-line bg-line shadow-card"
+    >
+      <div className="grid h-full auto-rows-fr grid-cols-2 gap-px 2xl:grid-cols-3">
+        {tiles.map((t) => {
+          const Icon = t.icon;
+          return (
+            <div
+              key={t.id}
+              className="relative flex min-w-0 flex-col bg-panel p-4 sm:p-5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="flex min-w-0 items-center gap-2 text-xs font-semibold text-mute sm:text-sm">
+                  <Icon size={15} className="shrink-0" aria-hidden />
+                  <span className="truncate">{t.label}</span>
+                </p>
+              </div>
+              <p className="tnum mt-2 truncate font-display text-xl font-bold leading-tight sm:text-2xl">
+                {t.value}
+                {t.unit && (
+                  <span className="ml-1 text-sm font-semibold text-mute">
+                    {t.unit}
+                  </span>
+                )}
+              </p>
+              {t.delta !== undefined && (
+                <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-mute">
+                  <Delta value={t.delta} />
+                  <span>vs {previousText()}</span>
+                </p>
+              )}
+              {t.spark && (
+                <Sparkline
+                  values={t.spark}
+                  color={t.color}
+                  className="mt-3 h-8 w-full"
+                />
+              )}
+              {t.extra}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+};
+
+const TrendChart: React.FC<{ date: string; centre: string }> = ({
+  date,
+  centre,
+}) => {
+  const cc = useChartColors();
+  const centres = useCentreOptions();
+  const { data, loading } = useTrendData(date, centre);
+  const centreLabel =
+    centre === ALL_CENTRES
+      ? "All centres"
+      : (centres.find((c) => c.id === centre)?.label ?? centre);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-        <div className="min-w-0">
-          <p className="flex items-center gap-2 text-sm text-mute">
-            <CalendarDays size={15} aria-hidden />
-            {dayDate}
-          </p>
-          <h1 className="mt-1 font-display text-2xl font-extrabold leading-tight sm:text-3xl lg:text-[2rem]">
-            {`${greet}, ${user?.name.split(" ")[0] ?? "there"}`}
-          </h1>
-        </div>
-        <div className="flex max-w-full flex-wrap items-center gap-2">
-          <>
-            <Segmented
-              value={range}
-              onChange={setRange}
-              className="max-w-full overflow-x-auto"
-              options={RANGE_OPTIONS}
-            />
-            <Button
-              variant="outline"
-              icon={<RefreshCw size={16} />}
-              onClick={() => {
-                refetchAll();
-                toast("Refreshing all widgets");
-              }}
-            >
-              Refresh data
-            </Button>
-          </>
-        </div>
-      </div>
-
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1.6fr)]">
-        <Card className="overflow-hidden">
-          <CardHeader
-            title={`Milk received ${when}`}
-            subtitle={
-              target
-                ? isRange
-                  ? `Against ${nf(usual)} L usual for ${rangeNum} days`
-                  : `Against a usual day of ${nf(target)} L`
-                : "Usual day not available yet"
-            }
-            action={
-              <Badge tone={fill > 85 ? "ok" : "brand"} dot>
-                {Math.round(fill)}% of usual
-              </Badge>
-            }
-          />
-          <QueryBoundary
-            q={vlccQ}
-            showWhenEmpty
-            skeleton={<LoadingBlock height="h-72" q={vlccQ} />}
+    <Panel
+      title="Milk collection"
+      subtitle={`Litres ${date === todayISO() ? "today" : `on ${fmtDateLong(date)}`} by shift, split by milk type · ${centreLabel}`}
+      className="h-full"
+    >
+      <div
+        className={cn(
+          "h-[260px] transition-opacity sm:h-[300px]",
+          loading && "opacity-60",
+        )}
+        role="img"
+        aria-label="Stacked area chart of litres by shift and milk type"
+      >
+        <ResponsiveContainer width="100%" height="100%">
+          <AreaChart
+            data={data}
+            margin={{ top: 8, right: 6, left: -14, bottom: 0 }}
           >
-            <div className="grid items-center gap-4 p-6 sm:grid-cols-[auto_1fr]">
-              <div className="mx-auto">
-                <MilkTank percent={fill} height={290} />
-              </div>
-              <div className="space-y-4">
-                <div>
-                  <p className="font-display text-5xl font-extrabold leading-none tnum">
-                    {nf(t.liter)}
-                    <span className="ml-1 text-xl font-bold text-mute">L</span>
-                  </p>
-                  <p className="mt-1 text-sm text-mute">
-                    {nf(t.kg)} kg ·{" "}
-                    {farmerQ.status === "ready"
-                      ? `${farmers} farmers`
-                      : "farmers loading…"}
-                  </p>
-                </div>
-                <ul className="space-y-3">
-                  {kinds.map((k) => (
-                    <li key={k}>
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="flex items-center gap-2 font-semibold">
-                          <KindDot kind={k} />
-                          {KIND_META[k].label}{" "}
-                          <span className="hidden text-xs font-normal text-mute 2xl:inline">
-                            {MILK_META[k as MilkType].local}
-                          </span>
-                        </span>
-                        <span className="whitespace-nowrap tnum font-bold">
-                          {nf(t.byKind[k])} L
-                        </span>
-                      </div>
-                      <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-soft">
-                        <div
-                          className={`h-full rounded-full ${KIND_META[k].bar} transition-all duration-1000`}
-                          style={{
-                            width: `${t.liter ? (t.byKind[k] / t.liter) * 100 : 0}%`,
-                          }}
-                        />
-                      </div>
-                      <p className="mt-1 text-xs text-mute">
-                        Fat {t.byKindFat[k].toFixed(2)} · SNF{" "}
-                        {t.byKindSnf[k].toFixed(2)}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          </QueryBoundary>
-        </Card>
+            <defs>
+              {(
+                [
+                  ["cow", cc.cow],
+                  ["buf", cc.buffalo],
+                  ["mix", cc.mix],
+                ] as const
+              ).map(([k, c]) => (
+                <linearGradient
+                  key={k}
+                  id={`tr-${k}`}
+                  x1="0"
+                  y1="0"
+                  x2="0"
+                  y2="1"
+                >
+                  <stop offset="0" stopColor={c} stopOpacity={0.5} />
+                  <stop offset="1" stopColor={c} stopOpacity={0.06} />
+                </linearGradient>
+              ))}
+            </defs>
+            <CartesianGrid stroke={cc.grid} vertical={false} />
+            <XAxis
+              dataKey="label"
+              tick={{ fill: cc.tick, fontSize: 11 }}
+              tickLine={false}
+              axisLine={false}
+              minTickGap={28}
+            />
+            <YAxis
+              tick={{ fill: cc.tick, fontSize: 11 }}
+              tickLine={false}
+              axisLine={false}
+              tickFormatter={litreTick}
+              width={48}
+              allowDecimals={false}
+            />
+            <Tooltip
+              content={<ChartTip format={(v) => `${nf(v)} L`} />}
+              cursor={{ stroke: cc.grid }}
+            />
+            <Area
+              type="monotone"
+              dataKey="Buffalo"
+              name="Buffalo"
+              stackId="s"
+              stroke={cc.buffalo}
+              strokeWidth={2}
+              dot={{ r: 3 }}
+              fill="url(#tr-buf)"
+            />
+            <Area
+              type="monotone"
+              dataKey="Cow"
+              name="Cow"
+              stackId="s"
+              stroke={cc.cow}
+              strokeWidth={2}
+              dot={{ r: 3 }}
+              fill="url(#tr-cow)"
+            />
+            <Area
+              type="monotone"
+              dataKey="Mix"
+              name="Mix"
+              stackId="s"
+              stroke={cc.mix}
+              strokeWidth={2}
+              dot={{ r: 3 }}
+              fill="url(#tr-mix)"
+            />
+          </AreaChart>
+        </ResponsiveContainer>
+      </div>
+      <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-xs font-semibold text-mute">
+        {(
+          [
+            ["Buffalo", cc.buffalo],
+            ["Cow", cc.cow],
+            ["Mix", cc.mix],
+          ] as const
+        ).map(([n, c]) => (
+          <li key={n} className="flex items-center gap-1.5">
+            <span
+              className="h-2.5 w-2.5 rounded-full"
+              style={{ background: c }}
+              aria-hidden
+            />
+            {n}
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+};
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <StatCard
-            label="Average fat"
-            value={t.avgFat}
-            decimals={2}
-            suffix="%"
-            icon={<FlaskConical size={18} />}
-            tone="text-cow"
-            loading={vlccLoading}
-            error={vlccError}
-            onRetry={vlccQ.retry}
-            hint="Weighted by litres"
-          />
-          <StatCard
-            label="Average SNF"
-            value={t.avgSnf}
-            decimals={2}
-            suffix="%"
-            icon={<Beaker size={18} />}
-            tone="text-buffalo"
-            loading={vlccLoading}
-            error={vlccError}
-            onRetry={vlccQ.retry}
-            hint="Weighted by litres, across all milk"
-          />
-          <StatCard
-            label={`Farmers ${when}`}
-            value={farmers}
-            icon={<Users size={18} />}
-            tone="text-goat"
-            loading={isLoading(farmerQ)}
-            error={errorOf(farmerQ)}
-            onRetry={farmerQ.retry}
-            hint="Unique farmers who poured milk"
-          />
-          <StatCard
-            label={`Payable ${when}`}
-            value={t.amount}
-            prefix="₹"
-            icon={<IndianRupee size={18} />}
-            tone="text-brand"
-            loading={vlccLoading}
-            error={vlccError}
-            onRetry={vlccQ.retry}
-            hint="At the portal's rates"
-          />
+const MilkMix: React.FC<{ mix: Record<MilkKind, number>; period: string }> = ({
+  mix,
+  period,
+}) => {
+  const cc = useChartColors();
+  const kinds: MilkKind[] = ["buffalo", "cow", "mix"];
+  const colors: Record<MilkKind, string> = {
+    cow: cc.cow,
+    buffalo: cc.buffalo,
+    mix: cc.mix,
+  };
+  const total = kinds.reduce((a, k) => a + mix[k], 0);
+  const data = kinds.map((k) => ({
+    name: KIND_LABEL[k],
+    value: mix[k],
+    kind: k,
+  }));
+
+  return (
+    <Panel
+      title="Milk mix"
+      subtitle={`Share of litres, ${period}`}
+      className="h-full"
+    >
+      <div
+        className="relative mx-auto h-[190px] w-full max-w-[230px]"
+        role="img"
+        aria-label="Donut chart of milk type share"
+      >
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie
+              data={data}
+              dataKey="value"
+              nameKey="name"
+              innerRadius="66%"
+              outerRadius="94%"
+              paddingAngle={3}
+              cornerRadius={6}
+              stroke="none"
+            >
+              {data.map((d) => (
+                <Cell key={d.kind} fill={colors[d.kind]} />
+              ))}
+            </Pie>
+            <Tooltip content={<ChartTip format={(v) => `${nf(v)} L`} />} />
+          </PieChart>
+        </ResponsiveContainer>
+        <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
+          <div>
+            <p className="tnum font-display text-xl font-bold leading-none">
+              {nf(total)}
+            </p>
+            <p className="mt-1 text-xs text-mute">litres</p>
+          </div>
         </div>
       </div>
-
-      <Card>
-        <CardHeader
-          title="Monthly collection"
-          subtitle={`Litres per day, split by milk type · ${centerLabel}`}
-          action={
-            <div className="flex flex-wrap items-center justify-end gap-3">
-              <Select
-                aria-label="Centre"
-                value={center}
-                onChange={(e) => setCenter(e.target.value)}
-                className="min-w-[220px]"
-              >
-                <option value="ALL">All</option>
-
-                {centers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name ? `${c.name} | ${vlccCode(c.id)}` : vlccCode(c.id)}
-                  </option>
-                ))}
-              </Select>
-              <Segmented
-                value={range}
-                onChange={setRange}
-                options={[
-                  { value: "1", label: "Today" },
-                  { value: "10", label: "10 days" },
-                  { value: "20", label: "20 days" },
-                  { value: "30", label: "30 days" },
-                ]}
+      <ul className="mt-4 space-y-2.5">
+        {kinds.map((k) => {
+          const share = total ? (mix[k] / total) * 100 : 0;
+          return (
+            <li key={k} className="flex items-center gap-3 text-sm">
+              <span
+                className={cn("h-2.5 w-2.5 shrink-0 rounded-full", KIND_BG[k])}
+                aria-hidden
               />
-            </div>
-          }
+              <span className="font-semibold">{KIND_LABEL[k]}</span>
+              <span className="tnum ml-auto text-mute">{nf(mix[k])} L</span>
+              <span className="tnum w-12 text-right font-semibold">
+                {nf(share, 1)}%
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </Panel>
+  );
+};
+
+interface QualityRow {
+  label: string;
+  Fat: number;
+  SNF: number;
+}
+
+const QualityChart: React.FC<{ data: QualityRow[]; period: string }> = ({
+  data,
+  period,
+}) => {
+  const cc = useChartColors();
+  return (
+    <Panel
+      title="Fat and SNF"
+      subtitle={`Weighted average, ${period}`}
+      className="h-full"
+    >
+      <div
+        className="h-[240px]"
+        role="img"
+        aria-label="Line chart of average fat and SNF"
+      >
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart
+            data={data}
+            margin={{ top: 8, right: 4, left: -14, bottom: 0 }}
+          >
+            <CartesianGrid stroke={cc.grid} vertical={false} />
+            <XAxis
+              dataKey="label"
+              tick={{ fill: cc.tick, fontSize: 11 }}
+              tickLine={false}
+              axisLine={false}
+              minTickGap={28}
+            />
+            <YAxis
+              yAxisId="fat"
+              domain={[4.4, 5.6]}
+              ticks={[4.4, 4.7, 5.0, 5.3, 5.6]}
+              tick={{ fill: cc.tick, fontSize: 11 }}
+              tickLine={false}
+              axisLine={false}
+              width={44}
+              tickFormatter={(v: number) => nf(v, 1)}
+            />
+            <YAxis
+              yAxisId="snf"
+              orientation="right"
+              domain={[8.2, 9.0]}
+              ticks={[8.2, 8.4, 8.6, 8.8, 9.0]}
+              tick={{ fill: cc.tick, fontSize: 11 }}
+              tickLine={false}
+              axisLine={false}
+              width={40}
+              tickFormatter={(v: number) => nf(v, 1)}
+            />
+            <Tooltip
+              content={<ChartTip format={(v) => `${nf(v, 2)}%`} />}
+              cursor={{ stroke: cc.grid }}
+            />
+            <Line
+              yAxisId="fat"
+              type="monotone"
+              dataKey="Fat"
+              name="Fat"
+              stroke={cc.cow}
+              strokeWidth={2.5}
+              dot={data.length <= 1 ? { r: 3 } : false}
+              activeDot={{ r: 4 }}
+            />
+            <Line
+              yAxisId="snf"
+              type="monotone"
+              dataKey="SNF"
+              name="SNF"
+              stroke={cc.buffalo}
+              strokeWidth={2.5}
+              dot={data.length <= 1 ? { r: 3 } : false}
+              activeDot={{ r: 4 }}
+            />
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+      <ul className="mt-3 flex gap-5 text-xs font-semibold text-mute">
+        <li className="flex items-center gap-1.5">
+          <span
+            className="h-2.5 w-2.5 rounded-full"
+            style={{ background: cc.cow }}
+            aria-hidden
+          />
+          Fat (left axis)
+        </li>
+        <li className="flex items-center gap-1.5">
+          <span
+            className="h-2.5 w-2.5 rounded-full"
+            style={{ background: cc.buffalo }}
+            aria-hidden
+          />
+          SNF (right axis)
+        </li>
+      </ul>
+    </Panel>
+  );
+};
+
+interface ShiftRow {
+  label: string;
+  Morning: number;
+  Evening: number;
+}
+
+const ShiftChart: React.FC<{ data: ShiftRow[]; period: string }> = ({
+  data,
+  period,
+}) => {
+  const cc = useChartColors();
+  return (
+    <Panel
+      title="Morning and evening"
+      subtitle={`Litres per shift, ${period.split(",")[0]}`}
+      className="h-full"
+    >
+      <div
+        className="h-[240px]"
+        role="img"
+        aria-label="Bar chart of morning and evening litres"
+      >
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart
+            data={data}
+            margin={{ top: 8, right: 4, left: -14, bottom: 0 }}
+            barGap={3}
+          >
+            <CartesianGrid stroke={cc.grid} vertical={false} />
+            <XAxis
+              dataKey="label"
+              tick={{ fill: cc.tick, fontSize: 11 }}
+              tickLine={false}
+              axisLine={false}
+            />
+            <YAxis
+              tick={{ fill: cc.tick, fontSize: 11 }}
+              tickLine={false}
+              axisLine={false}
+              width={44}
+              tickFormatter={litreTick}
+              allowDecimals={false}
+            />
+            <Tooltip
+              content={<ChartTip format={(v) => `${nf(v)} L`} />}
+              cursor={{ fill: cc.grid }}
+            />
+            <Bar
+              dataKey="Morning"
+              name="Morning"
+              fill={cc.brand}
+              radius={[6, 6, 0, 0]}
+              maxBarSize={18}
+            />
+            <Bar
+              dataKey="Evening"
+              name="Evening"
+              fill={cc.cow}
+              radius={[6, 6, 0, 0]}
+              maxBarSize={18}
+            />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      <ul className="mt-3 flex gap-5 text-xs font-semibold text-mute">
+        <li className="flex items-center gap-1.5">
+          <span
+            className="h-2.5 w-2.5 rounded-full"
+            style={{ background: cc.brand }}
+            aria-hidden
+          />
+          Morning
+        </li>
+        <li className="flex items-center gap-1.5">
+          <span
+            className="h-2.5 w-2.5 rounded-full"
+            style={{ background: cc.cow }}
+            aria-hidden
+          />
+          Evening
+        </li>
+      </ul>
+    </Panel>
+  );
+};
+
+const LIST_HEIGHT = "lg:h-[470px]";
+const LATEST_ROWS = 6;
+const TOP_ROWS = 5;
+
+const LiveFeed: React.FC<{ rows: CollectionEntry[]; loading: boolean }> = ({
+  rows,
+  loading,
+}) => {
+  const to = useFirstAllowedRoute([
+    "/collections",
+    "/reports/farmerwise",
+    "/live",
+  ]);
+  return (
+    <Panel
+      title="Latest collection records"
+      subtitle="Newest samples of the selected date and shift"
+      className="h-full"
+      bodyClassName="!px-0 !pb-0"
+      action={
+        <div className="flex items-center gap-1">
+          <Badge tone="brand" dot>
+            API
+          </Badge>
+          <ViewAll to={to} />
+        </div>
+      }
+    >
+      {loading ? (
+        <div className={cn("space-y-3 p-5", LIST_HEIGHT)} aria-busy="true">
+          {Array.from({ length: 7 }, (_, i) => (
+            <span key={i} className="skeleton block h-10 rounded" />
+          ))}
+        </div>
+      ) : rows.length ? (
+        <ol className={cn("relative flex flex-col overflow-hidden px-4 pb-3 pt-1 sm:px-5", LIST_HEIGHT)}>
+          <span className="absolute bottom-6 left-[2.15rem] top-6 w-px bg-gradient-to-b from-brand/50 via-line to-transparent sm:left-[2.4rem]" aria-hidden />
+          {rows.slice(0, LATEST_ROWS).map((r, i) => {
+            const peak = Math.max(...rows.slice(0, LATEST_ROWS).map((x) => x.litres), 1);
+            return (
+              <li key={r.id} className="relative grid min-h-0 grid-cols-[2.5rem_minmax(0,1fr)] gap-x-3 py-2 lg:flex-1 lg:items-center">
+                <span className="relative z-[1] grid place-items-center">
+                  <span className={cn("grid h-9 w-9 place-items-center rounded-full border-2 border-panel text-[11px] font-bold shadow-sm", i === 0 ? "bg-brand text-brand-ink" : "bg-soft text-mute")}>
+                    {initials(r.farmer)}
+                  </span>
+                </span>
+                <div className="min-w-0 rounded-xl border border-line/70 bg-soft/30 px-3.5 py-2.5 transition hover:border-brand/40 hover:bg-brand/[0.05]">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-[14px] font-semibold">{r.farmer}</p>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-mute">
+                        <span className="tnum">{r.time}</span>
+                        <span className="truncate">{r.centre}</span>
+                        <KindChip kind={r.kind} />
+                      </p>
+                    </div>
+                    <p className="tnum shrink-0 font-display text-lg font-extrabold leading-none">
+                      {nf(r.litres, 1)}<span className="ml-0.5 text-xs font-semibold text-mute">L</span>
+                    </p>
+                  </div>
+                  <div className="mt-2 flex items-center gap-2">
+                    <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-soft">
+                      <span className="block h-full rounded-full bg-gradient-to-r from-brand to-glow" style={{ width: `${(r.litres / peak) * 100}%` }} />
+                    </span>
+                    <span className="tnum rounded-md bg-warn/15 px-1.5 py-0.5 text-[11px] font-bold text-warn">Fat {nf(r.fat, 1)}</span>
+                    <span className="tnum rounded-md bg-buffalo/15 px-1.5 py-0.5 text-[11px] font-bold text-buffalo">SNF {nf(r.snf, 1)}</span>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      ) : (
+        <div className="p-6 text-sm text-mute">
+          No collection rows were returned for this period.
+        </div>
+      )}
+    </Panel>
+  );
+};
+
+const CENTRE_STATUS: Record<
+  CentreRow["status"],
+  { label: string; tone: Tone }
+> = {
+  active: { label: "Active", tone: "ok" },
+  slow: { label: "Slow", tone: "warn" },
+  offline: { label: "Offline", tone: "danger" },
+};
+
+const CENTRE_PAGE_SIZE = 10;
+
+const Ring: React.FC<{ pct: number; tone: Tone }> = ({ pct: p, tone }) => {
+  const r = 22;
+  const c = 2 * Math.PI * r;
+  const v = Math.max(0, Math.min(100, p));
+  const stroke = tone === "ok" ? "rgb(var(--ok))" : tone === "warn" ? "rgb(var(--warn))" : "rgb(var(--danger))";
+  return (
+    <div className="relative h-14 w-14 shrink-0">
+      <svg viewBox="0 0 56 56" className="h-14 w-14 -rotate-90" aria-hidden>
+        <circle cx="28" cy="28" r={r} fill="none" stroke="rgb(var(--soft))" strokeWidth="6" />
+        <circle cx="28" cy="28" r={r} fill="none" stroke={stroke} strokeWidth="6" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c - (c * v) / 100} />
+      </svg>
+      <span className="tnum absolute inset-0 grid place-items-center text-[11px] font-bold">{Math.round(v)}%</span>
+    </div>
+  );
+};
+
+const CentreCard: React.FC<{ r: CentreRow; max: number }> = ({ r, max }) => {
+  const st = CENTRE_STATUS[r.status];
+  return (
+    <li className="group relative min-w-0 overflow-hidden rounded-xl border border-line bg-panel p-4 transition hover:-translate-y-0.5 hover:border-brand/40 hover:shadow-pop">
+      <div className="flex items-start gap-3">
+        <Ring pct={r.share} tone={st.tone} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-display text-[15px] font-bold leading-tight" title={r.name}>{r.name}</p>
+          <p className="truncate text-xs text-mute">{r.id}</p>
+          <div className="mt-1.5"><Badge tone={st.tone} dot>{st.label}</Badge></div>
+        </div>
+      </div>
+      <div className="mt-3.5 flex items-end justify-between gap-2">
+        <p className="tnum font-display text-2xl font-extrabold leading-none">{nf(r.litres)}<span className="ml-1 text-xs font-semibold text-mute">L</span></p>
+        <p className="tnum text-[11px] text-mute">{nf(r.share, 1)}% of total</p>
+      </div>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-soft">
+        <div className="h-full rounded-full bg-gradient-to-r from-brand to-glow" style={{ width: `${(r.litres / max) * 100}%` }} />
+      </div>
+      <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
+        {[["Farmers", nf(r.farmers)], ["Fat", nf(r.fat, 1)], ["SNF", nf(r.snf, 1)]].map(([k, v]) => (
+          <div key={k} className="rounded-lg bg-soft/70 px-1 py-1.5">
+            <dt className="text-[10.5px] font-semibold text-mute">{k}</dt>
+            <dd className="tnum text-sm font-bold">{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </li>
+  );
+};
+
+const CentreTable: React.FC<{ rows: CentreRow[]; period: string }> = ({
+  rows,
+  period,
+}) => {
+  const max = Math.max(...rows.map((r) => r.litres), 1);
+  const [view, setView] = useState<"cards" | "table">("cards");
+  const pager = usePagination(rows, view === "cards" ? 12 : CENTRE_PAGE_SIZE);
+  return (
+    <Panel
+      title="Centres"
+      subtitle={`Litres received per centre, ${period}`}
+      className="h-full"
+      bodyClassName="!px-0 !pb-1"
+      action={
+        <Segmented
+          label="Centre view"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: "cards", label: "Cards" },
+            { value: "table", label: "Table" },
+          ]}
         />
-        <QueryBoundary
-          q={chartQ}
-          skeleton={<LoadingBlock height="h-[320px]" />}
-          emptyTitle="No collection in this period"
-          emptyHint="The portal returned no days with milk for this selection."
-        >
-          <div className="h-[320px] px-2 pb-4 pt-4 sm:px-4">
-            {range === "1" ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={trend.days}
-                  margin={{ left: 0, right: 12, top: 8 }}
-                >
-                  <CartesianGrid stroke={cc.grid} vertical={false} />
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fill: cc.tick, fontSize: 12 }}
-                    tickLine={false}
-                    axisLine={false}
-                  />
-                  <YAxis
-                    domain={[0, "auto"]}
-                    allowDataOverflow
-                    tick={{ fill: cc.tick, fontSize: 12 }}
-                    tickLine={false}
-                    axisLine={false}
-                    width={44}
-                  />
-                  <Tooltip
-                    cursor={false}
-                    content={<ChartTip format={(v) => `${nf(v, 1)} L`} />}
-                  />
-                  {(["cow", "buffalo", "mix"] as const).map((k) => (
-                    <Bar
-                      key={k}
-                      dataKey={k}
-                      name={KIND_META[k].label}
-                      fill={KIND_META[k].hex}
-                      radius={[8, 8, 0, 0]}
-                      maxBarSize={72}
-                      animationDuration={900}
-                    />
-                  ))}
-                </BarChart>
-              </ResponsiveContainer>
-            ) : (
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart
-                data={trend.days}
-                margin={{ left: 0, right: 12, top: 8 }}
-              >
-                <defs>
-                  {(["cow", "buffalo", "mix"] as const).map((k) => (
-                    <linearGradient
-                      key={k}
-                      id={`area-${k}`}
-                      x1="0"
-                      y1="0"
-                      x2="0"
-                      y2="1"
-                    >
-                      <stop
-                        offset="0"
-                        stopColor={KIND_META[k].hex}
-                        stopOpacity=".5"
-                      />
-                      <stop
-                        offset="1"
-                        stopColor={KIND_META[k].hex}
-                        stopOpacity=".04"
-                      />
-                    </linearGradient>
-                  ))}
-                </defs>
-                <CartesianGrid stroke={cc.grid} vertical={false} />
-                <XAxis
-                  dataKey="label"
-                  tickFormatter={(l: string) => l.slice(0, 6)}
-                  tick={{ fill: cc.tick, fontSize: 12 }}
-                  tickLine={false}
-                  axisLine={false}
-                  minTickGap={24}
-                />
-                <YAxis
-                  domain={[0, "auto"]}
-                  allowDataOverflow
-                  tick={{ fill: cc.tick, fontSize: 12 }}
-                  tickLine={false}
-                  axisLine={false}
-                  width={44}
-                />
-                <Tooltip
-                  content={<ChartTip format={(v) => `${nf(v, 1)} L`} />}
-                />
-                {(["cow", "buffalo", "mix"] as const).map((k) => (
-                  <Area
-                    key={k}
-                    type="monotone"
-                    dataKey={k}
-                    name={KIND_META[k].label}
-                    stackId="1"
-                    stroke={KIND_META[k].hex}
-                    strokeWidth={2}
-                    fill={`url(#area-${k})`}
-                    animationDuration={900}
-                  />
-                ))}
-              </AreaChart>
-            </ResponsiveContainer>
+      }
+    >
+      {view === "cards" ? (
+        <ul className="grid grid-cols-1 gap-3 px-4 pb-3 sm:grid-cols-2 sm:px-5 xl:grid-cols-3 2xl:grid-cols-4">
+          {pager.visible.map((r) => (
+            <CentreCard key={r.id} r={r} max={max} />
+          ))}
+        </ul>
+      ) : (
+      <div className="scroll-x">
+        <table className="w-full min-w-[560px] text-sm">
+          <thead>
+            <tr className="border-b-2 border-brand/25 bg-gradient-to-b from-soft to-soft/60 text-left text-xs tracking-wide text-mute">
+              <th scope="col" className="px-4 py-3 font-bold sm:px-5">Centre</th>
+              <th scope="col" className="px-2 py-3 font-bold">Litres</th>
+              <th scope="col" className="px-2 py-3 text-right font-bold">Farmers</th>
+              <th scope="col" className="px-2 py-3 text-right font-bold">Fat</th>
+              <th scope="col" className="px-2 py-3 text-right font-bold">SNF</th>
+              <th scope="col" className="px-4 py-3 text-right font-bold sm:px-5">Status</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line/60">
+            {pager.visible.map((r) => {
+              const s = CENTRE_STATUS[r.status];
+              return (
+                <tr key={r.id} className="transition-colors even:bg-soft/30 hover:bg-brand/[0.07]">
+                  <td className="px-4 py-3 sm:px-5">
+                    <p className="font-semibold">{r.name}</p>
+                    <p className="text-xs text-mute">{r.id}</p>
+                  </td>
+                  <td className="w-[34%] px-2 py-3">
+                    <div className="flex items-center gap-3">
+                      <div className="h-2 flex-1 overflow-hidden rounded-full bg-soft">
+                        <div className="h-full rounded-full bg-gradient-to-r from-brand to-glow" style={{ width: `${(r.litres / max) * 100}%` }} />
+                      </div>
+                      <span className="tnum w-20 text-right font-semibold">{nf(r.litres)}</span>
+                    </div>
+                    <p className="tnum mt-0.5 text-right text-[11px] text-mute">{nf(r.share, 1)}% of total</p>
+                  </td>
+                  <td className="tnum px-2 py-3 text-right">{nf(r.farmers)}</td>
+                  <td className="tnum px-2 py-3 text-right">{nf(r.fat, 1)}</td>
+                  <td className="tnum px-2 py-3 text-right">{nf(r.snf, 1)}</td>
+                  <td className="px-4 py-3 text-right sm:px-5">
+                    <Badge tone={s.tone} dot>{s.label}</Badge>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      )}
+      {rows.length > 0 && (
+        <Pagination
+          page={pager.page}
+          pageSize={pager.pageSize}
+          total={pager.total}
+          onPage={pager.goTo}
+          onPageSize={pager.setPageSize}
+          showSize={false}
+        />
+      )}
+    </Panel>
+  );
+};
+
+const MEDAL = [
+  "from-warn to-cow text-white",
+  "from-mute/70 to-mute/40 text-white",
+  "from-cow/80 to-warn/50 text-white",
+];
+
+const TopSuppliers: React.FC<{ rows: SupplierRow[]; period: string }> = ({
+  rows,
+  period,
+}) => {
+  const max = Math.max(...rows.map((r) => r.litres), 1);
+  const to = useFirstAllowedRoute([
+    "/farmers",
+    "/reports/farmerwise",
+    "/collections",
+  ]);
+  const top = rows.slice(0, TOP_ROWS);
+  const lead = top.slice(0, 3);
+  const rest = top.slice(3);
+  const podium = [lead[1], lead[0], lead[2]].map((r, i) => ({ r, rank: [1, 0, 2][i] as number }));
+  const heights = ["h-16", "h-24", "h-12"];
+  return (
+    <Panel
+      title="Top farmers"
+      subtitle={`Most litres poured, ${period}`}
+      className="h-full"
+      bodyClassName="!px-0 !pb-0"
+      action={<ViewAll to={to} />}
+    >
+      {rows.length ? (
+        <div className={cn("flex flex-col", LIST_HEIGHT)}>
+          <div className="grid grid-cols-3 items-end gap-2 px-4 pt-2 sm:px-5">
+            {podium.map(({ r, rank }, i) =>
+              r ? (
+                <div key={`${r.centre}:${r.id}`} className="flex min-w-0 flex-col items-center text-center">
+                  <span className={cn("grid h-11 w-11 place-items-center rounded-full bg-gradient-to-br text-xs font-bold shadow-sm ring-2 ring-panel", MEDAL[rank])} aria-hidden>
+                    {initials(r.name)}
+                  </span>
+                  <p className="mt-1.5 w-full truncate text-[13px] font-semibold" title={r.name}>
+                    <span className="sr-only">Rank {rank + 1}: </span>{r.name}
+                  </p>
+                  <p className="tnum text-xs font-bold text-brand">{nf(r.litres)} L</p>
+                  <div className={cn("mt-1.5 flex w-full items-start justify-center rounded-t-xl bg-gradient-to-b from-brand/25 to-brand/5 pt-1.5 font-display text-lg font-extrabold text-brand/70", heights[i])}>
+                    {rank + 1}
+                  </div>
+                </div>
+              ) : <div key={`empty-${i}`} />,
             )}
           </div>
-          {trend.hasNegative && (
-            <p className="flex items-center gap-1.5 px-5 pb-4 text-xs text-mute sm:px-6">
-              <Info size={13} />
-              Some days have a negative litre total (stock corrections). The
-              chart starts at 0; the exact values are in the tooltip data.
-            </p>
-          )}
-        </QueryBoundary>
-      </Card>
-
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card>
-          <CardHeader
-            title={`Milk mix ${when}`}
-            subtitle="Share of litres by type"
-          />
-          <QueryBoundary
-            q={vlccQ}
-            showWhenEmpty
-            skeleton={<LoadingBlock height="h-48" />}
-          >
-            <div className="relative h-56">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={donut}
-                    dataKey="value"
-                    innerRadius={60}
-                    outerRadius={86}
-                    paddingAngle={3}
-                    cornerRadius={6}
-                    stroke="none"
-                    animationDuration={900}
-                  >
-                    {donut.map((x) => (
-                      <Cell key={x.name} fill={x.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    content={<ChartTip format={(v) => `${nf(v)} L`} />}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
-                <div>
-                  <p className="font-display text-2xl font-extrabold tnum">
-                    {nf(t.liter)}
-                  </p>
-                  <p className="text-xs text-mute">litres</p>
-                </div>
-              </div>
-            </div>
-            <div className="flex justify-center gap-4 pb-5 text-xs font-semibold">
-              {donut.map((x) => (
-                <span key={x.name} className="flex items-center gap-1.5">
-                  <span
-                    className="h-2.5 w-2.5 rounded-full"
-                    style={{ background: x.color }}
-                  />
-                  {x.name}
-                </span>
-              ))}
-            </div>
-          </QueryBoundary>
-        </Card>
-
-        <Card>
-          <CardHeader
-            title="Morning vs evening"
-            subtitle={
-              isRange
-                ? `Last ${rangeNum} days, litres by milk type`
-                : `${isToday || !day ? "Today" : fmtDate(day)}, litres by milk type`
-            }
-          />
-          <QueryBoundary
-            q={vlccQ}
-            skeleton={<LoadingBlock height="h-48" />}
-            emptyTitle={`No collection ${when}`}
-          >
-            <div className="h-60 px-2 pb-4 pt-3">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={shiftBars}
-                  margin={{ left: 0, right: 8 }}
-                  barGap={3}
-                >
-                  <CartesianGrid stroke={cc.grid} vertical={false} />
-                  <XAxis
-                    dataKey="name"
-                    tick={{ fill: cc.tick, fontSize: 11 }}
-                    tickLine={false}
-                    axisLine={false}
-                  />
-                  <YAxis
-                    tick={{ fill: cc.tick, fontSize: 11 }}
-                    tickLine={false}
-                    axisLine={false}
-                    width={40}
-                  />
-                  <Tooltip
-                    cursor={{ fill: cc.grid, opacity: 0.5 }}
-                    content={<ChartTip format={(v) => `${nf(v)} L`} />}
-                  />
-                  <Bar
-                    dataKey="morning"
-                    name="Morning"
-                    fill={cc.brand}
-                    radius={[6, 6, 0, 0]}
-                    animationDuration={900}
-                  />
-                  <Bar
-                    dataKey="evening"
-                    name="Evening"
-                    fill="#F2C86B"
-                    radius={[6, 6, 0, 0]}
-                    animationDuration={900}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </QueryBoundary>
-        </Card>
-
-        <Card>
-          <CardHeader
-            title={`Centres ${when}`}
-            subtitle="Litres received per centre"
-            action={
-              centres.length > 5 ? (
-                <Link
-                  to="/centers"
-                  className="text-xs font-semibold text-brand hover:underline"
-                >
-                  View all
-                </Link>
-              ) : undefined
-            }
-          />
-          <QueryBoundary
-            q={vlccQ}
-            showWhenEmpty
-            skeleton={<LoadingBlock height="h-48" />}
-          >
-            <ul className="space-y-4 p-5 sm:p-6">
-              {centres.slice(0, 4).map((c) => (
-                <li key={c.id}>
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="flex items-center gap-2 font-semibold">
-                      <span
-                        className={`h-2 w-2 rounded-full ${c.liter > 0 ? "bg-ok" : "bg-mute/40"}`}
-                      />
-                      {c.name}
-                    </span>
-                    <span className="tnum font-bold">{nf(c.liter)} L</span>
+          <ol className="flex-1 divide-y divide-line/70 border-t border-line">
+            {rest.map((r, i) => (
+              <li key={`${r.centre}:${r.id}`} className="flex items-center gap-3 px-4 py-2.5 sm:px-5">
+                <span className="tnum grid h-7 w-7 shrink-0 place-items-center rounded-full bg-soft text-xs font-bold text-mute">{i + 4}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <p className="truncate text-sm font-semibold">{r.name}</p>
+                    <p className="tnum shrink-0 text-sm font-semibold">{nf(r.litres)} L</p>
                   </div>
-                  <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-soft">
-                    <div
-                      className="h-full rounded-full bg-brand transition-all duration-1000"
-                      style={{ width: `${(c.liter / maxCentre) * 100}%` }}
-                    />
+                  <div className="mt-1 flex items-center justify-between gap-3 text-xs text-mute">
+                    <span className="truncate">{r.centre}</span>
+                    <KindChip kind={r.kind} />
                   </div>
-                </li>
-              ))}
-            </ul>
-            {centres.length > 5 && (
-              <div className="border-t border-line px-5 py-3 sm:px-6">
-                <Link
-                  to="/centers"
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold text-mute transition-colors hover:bg-soft hover:text-ink"
-                >
-                  View all centres →
-                </Link>
-              </div>
-            )}
-          </QueryBoundary>
-        </Card>
-      </div>
-
-      <Card>
-        <CardHeader title="Top suppliers" subtitle="Ranked by litres poured" />
-        <div className="mt-3 pb-2">
-          <QueryBoundary
-            q={topQ}
-            emptyTitle="No supplier data yet"
-            emptyHint="The portal returned no suppliers for your centres."
-          >
-            <DataTable
-              columns={cols}
-              rows={top}
-              rowKey={(r) => r.key}
-              pageSize={10}
-              pageSizes={[10]}
-              empty={
-                <div className="px-6 py-10 text-center text-sm text-mute">
-                  <Droplets className="mx-auto mb-2" />
-                  No suppliers yet.
+                  <div className="mt-1 h-1 overflow-hidden rounded-full bg-soft">
+                    <div className="h-full rounded-full bg-gradient-to-r from-brand to-glow" style={{ width: `${(r.litres / max) * 100}%` }} />
+                  </div>
                 </div>
-              }
-            />
-          </QueryBoundary>
+              </li>
+            ))}
+          </ol>
         </div>
-      </Card>
+      ) : (
+        <div className="p-6 text-sm text-mute">
+          No farmers poured milk in this period.
+        </div>
+      )}
+    </Panel>
+  );
+};
+
+const Dashboard: React.FC = () => {
+  const [date, setDate] = useState<string>(() => todayISO());
+  const [shift, setShift] = useState<ShiftName>(() => currentShift());
+  const [centre, setCentre] = useState<string>(ALL_CENTRES);
+  const data = useDashboardData(date, shift, centre);
+  const period = periodText(date, shift);
+
+  return (
+    <div>
+      <DashboardHeader
+        date={date}
+        shift={shift}
+        centre={centre}
+        onDate={setDate}
+        onShift={setShift}
+        onCentre={setCentre}
+      />
+      {data.error && (
+        <div
+          role="alert"
+          className="mb-4 rounded-xl border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger"
+        >
+          {data.error}
+        </div>
+      )}
+
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:gap-5 xl:grid-cols-12">
+        <div className="xl:col-span-5">
+          <IntakeHero
+            today={data.today}
+            todayCentres={data.todayCentres}
+            todayDate={data.todayDate}
+            loading={data.loading}
+          />
+        </div>
+        <div className="xl:col-span-7">
+          <KpiMosaic
+            summary={data.summary}
+            centres={data.centres}
+            period={period}
+          />
+        </div>
+
+        <div className="xl:col-span-8">
+          <TrendChart date={date} centre={centre} />
+        </div>
+        <div className="xl:col-span-4">
+          <MilkMix mix={data.summary.mixByKind} period={period} />
+        </div>
+
+        <div className="xl:col-span-7">
+          <QualityChart data={data.trend} period={period} />
+        </div>
+        <div className="xl:col-span-5">
+          <ShiftChart data={data.shifts} period={period} />
+        </div>
+
+        <div className="xl:col-span-7">
+          <LiveFeed rows={data.recentRows} loading={data.loading} />
+        </div>
+        <div className="xl:col-span-5">
+          <TopSuppliers rows={data.suppliers} period={period} />
+        </div>
+
+        <div className="xl:col-span-12">
+          <CentreTable rows={data.centres} period={period} />
+        </div>
+      </div>
     </div>
   );
 };

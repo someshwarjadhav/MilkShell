@@ -10,8 +10,8 @@ import { LoadingBlock, Notice } from '../components/Widget';
 import { addDays, inr, todayISO } from '../lib/format';
 import { cn } from '../lib/cn';
 import { KIND_META, type Kind } from '../services/utils/milk';
-import { isLoadingQ, useSamples } from '../hooks/useSmartxData';
-import { EmptyState } from '../components/EmptyState';
+import { isLoadingQ, useSamples } from '../hooks/useMilkData';
+import { EmptyState } from '../components/ui/EmptyState';
 
 const step = (v: number, s: number) => Math.round(v / s) * s;
 
@@ -62,7 +62,7 @@ const RateChart: React.FC = () => {
         <>
           <div className="grid gap-4 sm:grid-cols-3">
             {perKind.map((x) => (
-              <button key={x.k} onClick={() => setKind(x.k)} aria-pressed={active?.k === x.k} className={cn('flex items-center gap-4 rounded-[1.75rem] border-2 bg-panel p-5 text-left shadow-lift transition-all', active?.k === x.k ? 'border-brand' : 'border-line hover:border-brand/40')}>
+              <button key={x.k} onClick={() => setKind(x.k)} aria-pressed={active?.k === x.k} className={cn('flex items-center gap-4 rounded-2xl border-2 bg-panel p-5 text-left shadow-lift transition-all', active?.k === x.k ? 'border-brand' : 'border-line hover:border-brand/40')}>
                 <KindDot kind={x.k} size={56} />
                 <div><p className="font-display text-xl font-extrabold">{KIND_META[x.k].label} milk</p><p className="text-sm text-mute">Average {inr(x.avg, 2)} / L · {x.count} samples</p></div>
               </button>

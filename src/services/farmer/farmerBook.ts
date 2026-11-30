@@ -1,7 +1,7 @@
 
 import { addDays } from '../../lib/format';
 import { isoFromTrdate } from '../utils/date';
-import type { FarmerRow } from '../mappers/farmer.mapper.ts';
+import type { FarmerRow } from '../mappers/farmer.mapper';
 import type { Kind } from '../utils/milk';
 import { kindOf } from '../utils/milk';
 import type { RawLoose } from '../types/raw';

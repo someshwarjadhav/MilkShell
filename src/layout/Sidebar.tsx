@@ -1,5 +1,5 @@
 import type * as React from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { ChevronDown, ChevronsLeft, ChevronsRight } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
@@ -26,7 +26,14 @@ export const Sidebar: React.FC<Props> = ({
 }) => {
   const { dairyName } = useData();
   const { pathname } = useLocation();
-  const sections = useNav();
+  // every route is listed once (same rule as SmartX), no page shows up twice in the menu
+  const rawSections = useNav();
+  const sections = useMemo(() => {
+    const seen = new Set<string>();
+    return rawSections
+      .map((s) => ({ ...s, items: s.items.filter((i) => (seen.has(i.to) ? false : (seen.add(i.to), true))) }))
+      .filter((s) => s.items.length > 0);
+  }, [rawSections]);
   const slim = collapsed && !mobile;
 
   const activeId =

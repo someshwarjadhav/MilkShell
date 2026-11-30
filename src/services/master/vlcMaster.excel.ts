@@ -1,7 +1,6 @@
 import type { VlcRecord } from "./vlcMaster.api";
-import { excelFileName } from "../../lib/fileName";
-
-const loadXlsx = () => import("xlsx");
+import { excelFileName } from '../../lib/fileName';
+import { loadXlsx } from '../../lib/exporters';
 
 export const VLC_EXCEL_COLUMNS = [
   "Village Id",
