@@ -6,6 +6,7 @@ import {
 } from "../http/client";
 import { openDpuReply } from "../http/dpu";
 import { DPU_HOST } from "../http/dpuEndpoints";
+import { environment } from "../config";
 import { getSession } from "../session";
 import { ApiError, EmptyReplyError } from "../http/errors";
 import {
@@ -19,12 +20,11 @@ import {
 
 const BASE = `${DPU_HOST}/api/Login`;
 
-const LIST_URLS = [`${BASE}/FarmerMaster`];
-
-const UPDATE_URLS = [
-  `${DPU_HOST}/home/UpdateFarmerBuff`,
-  `${BASE}/UpdateFarmerBuff`,
-];
+// List  : POST https://dpu.shivinfotech.co.in/api/Login/FarmerMaster  (DPU, with token)
+const LIST_URL = `${BASE}/FarmerMaster`;
+// Update: GET  <staticIP (STIPL / stipldrive)>/home/UpdateFarmerBuff?villageid=&farmerids=1,2,3
+// This is the ONLY call that goes to STIPL (same call the old Angular service made, no token).
+const UPDATE_URLS = [`${environment.staticIP}/home/UpdateFarmerBuff`];
 let workingUpdateUrl: string | null = null;
 
 const authHeaders = (): Record<string, string> => {
@@ -38,6 +38,8 @@ export const SYNC_FIELDS = {
   farmerId: ["farmerid", "farmer", "farmercode", "memberid", "id"],
   farmerName: ["farmername", "name", "membername"],
 
+  // The FarmerMaster list sends the Sync/Async value in the "farmerbuff" column (1 = ticked).
+  // Generic names such as "flag", "isselected", "checked" are NOT here on purpose.
   sync: [
     "farmerbuff",
     "buff",
@@ -51,10 +53,6 @@ export const SYNC_FIELDS = {
     "dpusync",
     "dpustatus",
     "syncasync",
-    "ischecked",
-    "checked",
-    "isselected",
-    "flag",
   ],
 };
 
@@ -64,6 +62,7 @@ export interface SyncMember {
 
   synced: boolean;
 
+  // true only when the list reply has a real Sync/Async column
   flagKnown: boolean;
 }
 
@@ -74,18 +73,27 @@ const isOn = (v: unknown): boolean => {
   return /^(1|true|y|yes|s|sync|synced|checked|active)$/i.test(v.trim());
 };
 
+// A column whose name clearly says sync, or farmer-buff (never "buffalo", never the verify flag)
+const looksLikeSyncKey = (k: string): boolean => {
+  const n = norm(k);
+  if (/verif/.test(n)) return false;
+  return /sync/.test(n) || /^(farmer)?buff(flag|status)?$/.test(n);
+};
+
 function readSync(raw: Obj): { on: boolean; known: boolean } {
   const direct = pickValue(raw, SYNC_FIELDS.sync);
   if (direct !== undefined && direct !== null && direct !== "")
     return { on: isOn(direct), known: true };
 
-  const likeKey = Object.keys(raw).find((k) => /buff|sync/i.test(k));
-  if (likeKey) return { on: isOn(raw[likeKey]), known: true };
+  const likeKey = Object.keys(raw).find(looksLikeSyncKey);
+  if (likeKey) {
+    const v = raw[likeKey];
+    if (v !== undefined && v !== null && v !== "")
+      return { on: isOn(v), known: true };
+  }
 
-  const exists = Object.keys(raw).some((k) =>
-    SYNC_FIELDS.sync.includes(norm(k)),
-  );
-  return { on: false, known: exists };
+  // No Sync column in the reply -> unknown (the screen keeps the user's ticks, nothing is guessed)
+  return { on: false, known: false };
 }
 
 function toList(json: unknown): Obj[] {
@@ -104,42 +112,83 @@ function toList(json: unknown): Obj[] {
   }
 }
 
+// What the user saved from this screen, per centre, remembered on this browser.
+//  ticks : farmer ids that were ticked when Submit was pressed
+//  base  : the ticked ids the server list showed at that moment (before the update)
+// UpdateFarmerBuff (STIPL) and the FarmerMaster list (DPU) are different servers, so the list can
+// still show the OLD values after a successful update. While the list still looks exactly like it
+// did before the update (stale) the saved ticks are shown; as soon as the server list changes by
+// itself (someone else changed it, or the backend syncs), the server values win again.
+const TICKS_STORE = "smartx:dpuSyncTicks2";
+
+interface Saved {
+  ticks: string[];
+  base: string[];
+}
+
+function readSaved(villageId: string): Saved | null {
+  try {
+    const all = JSON.parse(localStorage.getItem(TICKS_STORE) || "{}") as Record<
+      string,
+      Saved
+    >;
+    const v = all[villageId];
+    return v && Array.isArray(v.ticks) && Array.isArray(v.base) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSaved(villageId: string, value: Saved | null): void {
+  try {
+    const all = JSON.parse(localStorage.getItem(TICKS_STORE) || "{}") as Record<
+      string,
+      Saved
+    >;
+    if (value) all[villageId] = value;
+    else delete all[villageId];
+    localStorage.setItem(TICKS_STORE, JSON.stringify(all));
+  } catch {
+    /* no localStorage: the update still reaches the server */
+  }
+}
+
+// ticked ids of the server list, as of the last list call of each centre
+const lastServerOn = new Map<string, string[]>();
+
+const sameIds = (a: string[], b: string[]): boolean => {
+  if (a.length !== b.length) return false;
+  const set = new Set(b);
+  return a.every((x) => set.has(x));
+};
+
+function rememberTicks(villageId: string, ids: string[]): void {
+  writeSaved(villageId, {
+    ticks: ids,
+    base: lastServerOn.get(villageId) ?? [],
+  });
+}
+
 export async function getSyncMembers(villageId: string): Promise<SyncMember[]> {
   clearRequestMemo();
-  let text = "";
-  for (let i = 0; i < LIST_URLS.length; i++) {
-    const url = LIST_URLS[i]!;
-    try {
-      text = await gatewayText(
-        url,
-        {
-          method: "POST",
 
-          headers: {
-            "Content-Type": "application/json",
-            ...(url.startsWith(BASE) ? authHeaders() : {}),
-          },
-          body: JSON.stringify({ VillageIds: villageId }),
-          cache: "no-store",
-        },
-        1,
-        true,
-      );
-      break;
-    } catch (e) {
-      if (i === LIST_URLS.length - 1) throw e;
-    }
-  }
-  const json = openDpuReply(parseGatewayText(text), 0, true);
-  const list = toList(json);
+  const text = await gatewayText(
+    LIST_URL,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...authHeaders(),
+      },
+      body: JSON.stringify({ VillageIds: villageId }),
+      cache: "no-store",
+    },
+    1,
+    true,
+  );
+  const list = toList(openDpuReply(parseGatewayText(text), 0, true));
 
-  if (list.length > 0) {
-    const first = list[0]!;
-    if (!readSync(first).known) {
-    }
-  }
-
-  return list
+  const members = list
     .map((raw): SyncMember => {
       const s = readSync(raw);
       return {
@@ -150,6 +199,22 @@ export async function getSyncMembers(villageId: string): Promise<SyncMember[]> {
       };
     })
     .filter((m) => m.id);
+
+  const serverOn = members.filter((m) => m.synced).map((m) => m.id);
+  lastServerOn.set(villageId, serverOn);
+
+  const saved = readSaved(villageId);
+  if (saved && members.length > 0) {
+    const hasColumn = members.some((m) => m.flagKnown);
+    if (!hasColumn || sameIds(serverOn, saved.base)) {
+      // server list has not changed since the update (or has no Sync column): show what was saved
+      const keep = new Set(saved.ticks);
+      return members.map((m) => ({ ...m, synced: keep.has(m.id) }));
+    }
+    // the server list changed on its own: trust the server again
+    writeSaved(villageId, null);
+  }
+  return members;
 }
 
 export async function updateSyncMembers(
@@ -162,19 +227,19 @@ export async function updateSyncMembers(
     : UPDATE_URLS;
   let text = "";
   for (let i = 0; i < urls.length; i++) {
+    const url = urls[i]!;
     try {
       text = await gatewayText(
-        urls[i]! + qs,
+        url + qs,
         {
           method: "GET",
-
-          headers: urls[i]!.startsWith(BASE) ? authHeaders() : {},
+          headers: url.startsWith(BASE) ? authHeaders() : {},
           cache: "no-store",
         },
-        1,
+        0,
         true,
       );
-      workingUpdateUrl = urls[i]!;
+      workingUpdateUrl = url;
       break;
     } catch (e) {
       const notFound =
@@ -182,7 +247,9 @@ export async function updateSyncMembers(
       if (!notFound) throw e;
       if (i === urls.length - 1) {
         throw new ApiError(
-          "The update API (UpdateFarmerBuff) was not found on the server (404 on every path tried). Ask for the exact endpoint name from the Swagger page and put it in UPDATE_URLS in dpuSyncAsync.api.ts.",
+          "The update API (UpdateFarmerBuff) was not found (404) on: " +
+            urls.join(" , ") +
+            ". Ask the backend team for the exact UpdateFarmerBuff URL on the DPU server and put it in UPDATE_URLS in dpuSyncAsync.api.ts.",
           "server",
         );
       }
@@ -194,10 +261,16 @@ export async function updateSyncMembers(
   try {
     json = openDpuReply(parseGatewayText(text), 0, true);
   } catch (e) {
-    if (e instanceof EmptyReplyError) return;
+    if (e instanceof EmptyReplyError) {
+      rememberTicks(villageId, farmerIds);
+      return;
+    }
 
     const t = text.trim();
-    if (t && !t.startsWith("<") && !/^(error|fail|exception)/i.test(t)) return;
+    if (t && !t.startsWith("<") && !/^(error|fail|exception)/i.test(t)) {
+      rememberTicks(villageId, farmerIds);
+      return;
+    }
     throw e;
   }
   if (isObj(json)) {
@@ -215,4 +288,5 @@ export async function updateSyncMembers(
   ) {
     throw new ApiError(json.trim(), "server");
   }
+  rememberTicks(villageId, farmerIds);
 }

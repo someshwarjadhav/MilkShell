@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { ApiError } from "../services/http/errors";
-import { loginApi, type LoginProfile } from "../services/auth/auth.api";
+import { loginApi, type LoginProfile } from "../services/auth/auth.api.ts";
 import {
   applySession,
   clearSessionData,
@@ -18,7 +18,7 @@ import {
   restoreSession,
   saveLogin,
 } from "../services/bootstrap";
-import { vaultDropLegacy } from "../lib/vault";
+import { vaultDropLegacy } from "../lib/portal/vault";
 import { setSession } from "../services/session";
 import { clearSmartxCache } from "../hooks/useQuery";
 import {
@@ -70,15 +70,27 @@ const writeLastActivity = (t: number): void => {
   try {
     localStorage.setItem(ACTIVITY_KEY, String(t));
   } catch {
-    /* storage unavailable */
+    
   }
 };
 const clearLastActivity = (): void => {
   try {
     localStorage.removeItem(ACTIVITY_KEY);
   } catch {
-    /* storage unavailable */
+   
   }
+};
+// Go to the login screen and reload the whole page (HashRouter: the route lives after the #)
+let reloading = false;
+const hardReloadToLogin = (): void => {
+  if (reloading) return;
+  reloading = true;
+  try {
+    window.history.replaceState(null, "", "#/login");
+  } catch {
+    window.location.hash = "#/login";
+  }
+  window.location.reload();
 };
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({
   children,
@@ -96,7 +108,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
         setSession(profile);
         await loadSessionData(profile);
         applySession(profile);
-        // plant wise settings: /api/Login/settings -> row of this PlantId (else PlantId 0) -> excel version
+       
         await loadPlantSettings(
           profile.plantId,
           profile.centerStationId || profile.stationId || profile.vlccIds?.[0],
@@ -137,12 +149,21 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
     },
     [user],
   );
+  // Always holds the latest user, so logout() can tell if anyone was really signed in (stops a reload loop)
+  const userRef = useRef<User | null>(user);
+  userRef.current = user;
   const logout = useCallback(() => {
+    const wasSignedIn = !!userRef.current;
     clearLastActivity();
     clearSessionData();
     setSession(null);
     clearSmartxCache();
     clearPlantSettings();
+    if (wasSignedIn) {
+      
+      hardReloadToLogin();
+      return;
+    }
     setUser(null);
   }, []);
   // Page reload while logged in: the saved answer is restored in restoreSession(); if none was saved, fetch it again

@@ -92,6 +92,29 @@ export function clearSmartxCache() {
   }
 }
 
+
+export function invalidateAllData() {
+  clearRequestMemo();
+  clearChunkCache();
+  try {
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith(PREFIX))
+      .forEach((k) => localStorage.removeItem(k));
+  } catch {
+    /* no localStorage */
+  }
+  store.forEach((e, key) => {
+    if (e.listeners.size === 0) {
+      store.delete(key);
+      return;
+    }
+   
+    e.state = { ...e.state, updatedAt: null, stale: true };
+    if (e.inflight) e.abort?.abort();
+    else run(key, e as Entry<unknown>, true);
+  });
+}
+
 const toApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError('Something went wrong while loading this data.', 'server'));
 
 function notify(e: Entry<unknown>) {

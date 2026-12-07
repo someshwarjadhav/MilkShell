@@ -1,9 +1,9 @@
 import { clearRequestMemo } from "../http/client";
 import { getSession } from "../session";
 import { ApiError, EmptyReplyError } from "../http/errors";
-import { GLOBALS } from "../../lib/global";
+import { GLOBALS } from "../../lib/portal/global";
 import { dpuSave, dpuWrite } from "../http/dpu";
-import { encryptXorPayload } from "../../lib/crypto";
+import { encryptXorPayload } from "../../lib/portal/crypto";
 import { apiDate } from "../utils/date";
 import { isObj, norm, type Obj } from "../utils/loose";
 import { checkReply } from "../master/farmerMaster.api";
@@ -379,6 +379,8 @@ export async function getSales(p: SaleQuery): Promise<SaleRow[]> {
   ];
   let firstError: unknown = null;
   let onlyServerErrors = true;
+  // A layout the server answered cleanly (HTTP 200) but with no rows: "no entries for this day".
+  let cleanEmpty = "";
   for (const layout of layouts) {
     try {
       const reply = await dpuSales(SALE_GET_PATH, layout.build(p));
@@ -388,6 +390,7 @@ export async function getSales(p: SaleQuery): Promise<SaleRow[]> {
         goodShape = layout.name;
         return rows;
       }
+      cleanEmpty ||= layout.name;
       if (layout === layouts[layouts.length - 1]) return rows;
     } catch (e) {
       // An empty reply body means "no entries for this day".
@@ -400,6 +403,13 @@ export async function getSales(p: SaleQuery): Promise<SaleRow[]> {
         onlyServerErrors = false;
       if (e instanceof ApiError && e.kind === "auth") throw e;
     }
+  }
+  // One layout already got a clean "no rows" answer; the other layout was only a guess and the server
+  // refused it (an IIS 500 carries no CORS header, so the browser reports it as "Cannot reach the server").
+  // That must not turn a good empty list into an error: remember the layout that worked and show an empty table.
+  if (cleanEmpty) {
+    goodShape = cleanEmpty;
+    return [];
   }
   // The server answers with an error when it has nothing to list for the day:
   // show an empty table, not an error.

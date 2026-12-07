@@ -10,7 +10,7 @@
  * Dates are plain "yyyy-MM-dd" strings (the value of <input type="date">).
  */
 import { MSG } from './messages';
-import { toISO } from './shared/format';
+import { toISO } from './format';
 
 export const MAX_RANGE_MONTHS = 3;
 export const MAX_PAST_MONTHS = 3;

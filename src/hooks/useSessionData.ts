@@ -7,10 +7,10 @@ import {
   restoreSession,
   subscribeMenu,
 } from "../services/bootstrap";
-import { columnOrder, columnVisible } from "../services/report/report.api";
-import type { Center } from "../services/mappers/center.mapper";
-import type { LoginProfile } from "../services/auth/auth.api";
-import { COLUMN_ALIASES } from "../config/reportAccess";
+import { columnOrder, columnVisible } from "../services/report/report.api.ts";
+import type { Center } from "../services/mappers/center.mapper.ts";
+import type { LoginProfile } from "../services/auth/auth.api.ts";
+import { COLUMN_ALIASES } from "../config/portal/reportAccess";
 
 export function useLoginData(): LoginProfile | null {
   const { pathname } = useLocation();

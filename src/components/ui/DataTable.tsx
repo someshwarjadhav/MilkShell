@@ -1,19 +1,20 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react';
+import type * as React from 'react';
+import { useEffect, useState } from 'react';
 import { cn } from '../../lib/cn';
-import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS } from '../../lib/global';
-import { PageBar } from './PageBar';
-import { TableTopBar } from './ResultPerPage';
-import { EmptyState } from './EmptyState';
+import { TableLoader } from './TableLoader';
 import { clipTitle } from '../../lib/clipTitle';
 import { BarsView, CardsView, HeatView, ShareView, TilesView, TimelineView, ViewSwitch, type ViewMode } from './DataViews';
 
+type Align = 'left' | 'right' | 'center';
+type MobileRole = 'title' | 'action' | 'data' | 'hidden';
+
 export interface Column<T> {
   key: string;
-  header: ReactNode;
-  cell: (row: T) => ReactNode;
-  sort?: (row: T) => number | string;
-  align?: 'left' | 'right' | 'center';
+  header: React.ReactNode;
+  cell: (row: T) => React.ReactNode;
+  align?: Align;
+  mobile?: MobileRole;
+  mobileLabel?: string;
   className?: string;
   /** fixed width in px: a longer value is cut with "..." (hover shows the full text) */
   width?: number;
@@ -22,105 +23,124 @@ export interface Column<T> {
 interface Props<T> {
   columns: Column<T>[];
   rows: T[];
-  rowKey: (r: T) => string;
-  pageSize?: number;
-  pageSizes?: number[];
-  onRowClick?: (r: T) => void;
-  empty?: ReactNode;
-  footerRow?: ReactNode;
-  sizeLabel?: string;
-  /** Minimum table width in px before the table scrolls sideways (default 640). */
+  rowKey: (row: T) => string;
+  ariaLabel: string;
+  loading?: boolean;
   minWidth?: number;
-  /** Extra classes for a row, e.g. to highlight the row being edited. */
-  rowClassName?: (r: T) => string | undefined;
+  isSelected?: (row: T) => boolean;
 }
 
-export function DataTable<T>({ columns, rows, rowKey, pageSize = DEFAULT_PAGE_SIZE, pageSizes = PAGE_SIZE_OPTIONS, onRowClick, empty, footerRow, rowClassName }: Props<T>) {
-  const [sortKey, setSortKey] = useState<string | null>(null);
-  const [dir, setDir] = useState<'asc' | 'desc'>('desc');
-  const [page, setPage] = useState(0);
+/** true from the Tailwind `md` breakpoint (768px) up: only the table OR the card list is built, never both hidden behind CSS */
+const DESKTOP = '(min-width: 768px)';
+function useIsDesktop(): boolean {
+  const [on, setOn] = useState(() => (typeof window === 'undefined' || !window.matchMedia ? true : window.matchMedia(DESKTOP).matches));
+  useEffect(() => {
+    if (!window.matchMedia) return undefined;
+    const mq = window.matchMedia(DESKTOP);
+    const sync = () => setOn(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+  return on;
+}
+
+const ALIGN: Record<Align, string> = { left: 'text-left', right: 'text-right', center: 'text-center' };
+
+// a column only gets a MAXIMUM width: it hugs its own values (no empty gap) and a longer value ends with "..."
+const fixed = (w?: number): React.CSSProperties | undefined => (w ? { maxWidth: w } : undefined);
+
+const labelOf = <T,>(c: Column<T>): string => c.mobileLabel ?? (typeof c.header === 'string' ? c.header : c.key);
+
+// minWidth is kept for old callers but no longer forces the table wider than its box: the columns fit their content
+export function DataTable<T>({ columns, rows, rowKey, ariaLabel, loading = false, isSelected }: Props<T>) {
+  const desktop = useIsDesktop();
   const [view, setView] = useState<ViewMode>('table');
-  const [size, setSize] = useState(pageSizes.includes(pageSize) ? pageSize : pageSizes[0] ?? DEFAULT_PAGE_SIZE);
+  if (loading) return <TableLoader label="Loading data…" />;
 
-  useEffect(() => setPage(0), [rows.length, size]);
+  const title = columns.find((c) => c.mobile === 'title');
+  const action = columns.find((c) => c.mobile === 'action');
+  const data = columns.filter((c) => (c.mobile ?? 'data') === 'data');
 
-  const sorted = useMemo(() => {
-    const col = columns.find((c) => c.key === sortKey);
-    if (!col?.sort) return rows;
-    const get = col.sort;
-    return [...rows].sort((a, b) => {
-      const x = get(a), y = get(b);
-      const r = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y));
-      return dir === 'asc' ? r : -r;
-    });
-  }, [rows, columns, sortKey, dir]);
+  const switcher = rows.length > 0 && (
+    <div className="flex justify-end px-3 pt-3 sm:px-4">
+      <ViewSwitch value={view} onChange={setView} canBars />
+    </div>
+  );
 
-  const pages = Math.max(1, Math.ceil(sorted.length / size));
-  const cur = Math.min(page, pages - 1);
-  const slice = sorted.slice(cur * size, cur * size + size);
-  const align = (a?: string) => (a === 'right' ? 'text-right' : a === 'center' ? 'text-center' : 'text-left');
-
-  const toggle = (c: Column<T>) => {
-    if (!c.sort) return;
-    if (sortKey === c.key) setDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-    else { setSortKey(c.key); setDir('desc'); }
-  };
+  if (view === 'cards') {
+    return (<>{switcher}<CardsView columns={columns} rows={rows.slice(0, 300)} rowKey={rowKey} /></>);
+  }
+  if (view === 'bars') {
+    return (<>{switcher}<BarsView columns={columns} rows={rows} rowKey={rowKey} /></>);
+  }
+  if (view === 'heat') {
+    return (<>{switcher}<HeatView columns={columns} rows={rows.slice(0, 300)} rowKey={rowKey} /></>);
+  }
+  if (view === 'share') {
+    return (<>{switcher}<ShareView columns={columns} rows={rows} rowKey={rowKey} /></>);
+  }
+  if (view === 'tiles') {
+    return (<>{switcher}<TilesView columns={columns} rows={rows} rowKey={rowKey} /></>);
+  }
+  if (view === 'list') {
+    return (<>{switcher}<TimelineView columns={columns} rows={rows} rowKey={rowKey} /></>);
+  }
 
   return (
-    <div>
-      {rows.length > 0 && (
-        <div className="mb-2 flex justify-end">
-          <ViewSwitch value={view} onChange={setView} canBars />
-        </div>
-      )}
-      {rows.length > 0 && <TableTopBar total={sorted.length} page={cur + 1} size={size} onSize={setSize} sizes={pageSizes} />}
-      {view === 'cards' && rows.length > 0 && <CardsView columns={columns} rows={slice} rowKey={rowKey} onRowClick={onRowClick} />}
-      {view === 'bars' && rows.length > 0 && <BarsView columns={columns} rows={slice} rowKey={rowKey} />}
-      {view === 'heat' && rows.length > 0 && <HeatView columns={columns} rows={slice} rowKey={rowKey} onRowClick={onRowClick} />}
-      {view === 'share' && rows.length > 0 && <ShareView columns={columns} rows={slice} rowKey={rowKey} />}
-      {view === 'tiles' && rows.length > 0 && <TilesView columns={columns} rows={slice} rowKey={rowKey} onRowClick={onRowClick} />}
-      {view === 'list' && rows.length > 0 && <TimelineView columns={columns} rows={slice} rowKey={rowKey} onRowClick={onRowClick} />}
-      <div className={cn('overflow-x-auto rounded-xl border border-line/80 bg-panel', view !== 'table' && 'hidden')}>
-        <table className="clip-cells w-full border-separate border-spacing-0 text-[13px]" onMouseOver={clipTitle}>
+    <>
+      {switcher}
+      {desktop ? (
+      <div className="scroll-x">
+        <table aria-label={ariaLabel} className="clip-cells w-full text-[13px]" onMouseOver={clipTitle}>
           <thead>
-            <tr>
+            <tr className="border-b-2 border-brand/25 bg-gradient-to-b from-soft to-soft/60 text-xs tracking-wide text-mute">
               {columns.map((c) => (
-                <th
-                  key={c.key}
-                  scope="col"
-                  style={c.width ? { maxWidth: c.width } : undefined}
-                  className={cn('sticky top-0 whitespace-nowrap border-b-2 border-brand/25 bg-gradient-to-b from-soft to-soft/70 px-3 py-3 text-xs font-bold tracking-wide text-mute first:pl-4 last:pr-4', align(c.align), c.className)}
-                >
-                  {c.sort ? (
-                    <button onClick={() => toggle(c)} className={cn('inline-flex items-center gap-1 hover:text-ink', c.align === 'right' && 'flex-row-reverse')}>
-                      {c.header}
-                      {sortKey === c.key ? (dir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />) : <ChevronsUpDown size={12} className="opacity-50" />}
-                    </button>
-                  ) : c.header}
+                <th key={c.key} scope="col" style={fixed(c.width)} className={cn('whitespace-nowrap px-3 py-3 align-middle font-bold first:pl-4 last:pr-4', ALIGN[c.align ?? 'left'])}>
+                  {c.header}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody>
-            {slice.map((r) => (
-              <tr
-                key={rowKey(r)}
-                onClick={onRowClick ? () => onRowClick(r) : undefined}
-                className={cn('group transition-colors even:bg-soft/30 hover:bg-brand/[0.07] hover:[&>td:first-child]:shadow-[inset_3px_0_0_rgb(var(--brand))]', onRowClick && 'cursor-pointer', rowClassName?.(r))}
-              >
+          <tbody className="divide-y divide-line/50">
+            {rows.map((row) => (
+              // plain rows: a fade-in on every row made the table flash each time rows were added or a page was changed
+              <tr key={rowKey(row)} className={cn('group transition-colors even:bg-soft/30 hover:bg-brand/[0.07] hover:[&>td:first-child]:shadow-[inset_3px_0_0_rgb(var(--brand))]', isSelected?.(row) && 'bg-brand/[0.08] [&>td:first-child]:shadow-[inset_3px_0_0_rgb(var(--brand))]')}>
                 {columns.map((c) => (
-                  <td key={c.key} style={c.width ? { maxWidth: c.width } : undefined} className={cn('whitespace-nowrap border-b border-line/50 px-3 py-2.5 tnum first:pl-4 last:pr-4 group-last:border-b-0', align(c.align), c.className)}>
-                    {c.cell(r)}
+                  <td key={c.key} style={fixed(c.width)} className={cn('whitespace-nowrap px-3 py-2.5 align-middle first:pl-4 last:pr-4', ALIGN[c.align ?? 'left'], c.className)}>
+                    {c.cell(row)}
                   </td>
                 ))}
               </tr>
             ))}
-            {footerRow}
           </tbody>
         </table>
       </div>
-      {rows.length === 0 && (empty ?? <EmptyState title="No records for these filters" hint="Widen the date range or pick another centre." />)}
-      {rows.length > 0 && <PageBar total={sorted.length} page={cur + 1} size={size} onPage={(p) => setPage(p - 1)} sizes={pageSizes} />}
-    </div>
+      ) : (
+      <ul className="space-y-3 p-3">
+        {rows.slice(0, 300).map((row) => (
+          <li
+            key={rowKey(row)}
+            className={cn('rounded-xl border border-line bg-panel px-3.5 py-3.5 shadow-sm', isSelected?.(row) && 'border-brand/50 bg-brand/[0.06]')}
+          >
+            {(title || action) && (
+              <div className="mb-2.5 flex items-start justify-between gap-3">
+                <div className="min-w-0 font-semibold">{title?.cell(row)}</div>
+                {action && <div className="flex shrink-0 items-center gap-2">{action.cell(row)}</div>}
+              </div>
+            )}
+            <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
+              {data.map((c) => (
+                <div key={c.key} className="min-w-0 rounded-lg bg-soft/60 px-2.5 py-1.5">
+                  <dt className="text-mute">{labelOf(c)}</dt>
+                  <dd className="tnum mt-0.5 truncate text-sm font-semibold">{c.cell(row)}</dd>
+                </div>
+              ))}
+            </dl>
+          </li>
+        ))}
+      </ul>
+      )}
+    </>
   );
 }

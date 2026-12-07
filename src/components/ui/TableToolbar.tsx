@@ -11,10 +11,11 @@ interface Props {
   sizes?: number[];
   sizeLabel?: string;
   filters?: React.ReactNode;
+  search?: React.ReactNode;
   actions?: React.ReactNode;
 }
 
-export const TableToolbar: React.FC<Props> = ({ from, to, total, pageSize, onPageSize, sizes = PAGE_SIZES, sizeLabel = 'Result', filters, actions }) => (
+export const TableToolbar: React.FC<Props> = ({ from, to, total, pageSize, onPageSize, sizes = PAGE_SIZES, sizeLabel = 'Result', filters, search, actions }) => (
   <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-line bg-soft/50 px-4 py-3 sm:px-5">
     <p className="tnum text-sm text-mute">
       <span className="font-bold text-ink">Record Count:</span> {from} - {to} of {total}
@@ -29,6 +30,7 @@ export const TableToolbar: React.FC<Props> = ({ from, to, total, pageSize, onPag
         className="w-24"
       />
     </div>
+    {search}
     {filters}
     {actions && <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto lg:ml-auto">{actions}</div>}
   </div>

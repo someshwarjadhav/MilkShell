@@ -13,7 +13,7 @@ import type {
   CnData,
   CnFarmer,
   CnRow,
-} from "./standardDeduction.api";
+} from "./standardDeduction.api.ts";
 
 export const VLC_LIST_PATH = DPU.farmerMasterVlccDed;
 export const VLC_SAVE_PATH = DPU.villageMasterCNEntry;

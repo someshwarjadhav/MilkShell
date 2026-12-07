@@ -8,7 +8,7 @@ import {
 import { ApiError, isEmptyReply } from "../http/errors";
 import { getSession } from "../session";
 import { apiDate } from "../utils/date";
-import { todayIso } from "../http/chunkCache";
+import { registerCacheClearer, todayIso } from "../http/chunkCache";
 
 export const FARMER_COLLECTION_REPORT_PATH = "/home/farmercollectionreport";
 export const FARMER_COLLECTION_REPORT_ALL_PATH =
@@ -381,6 +381,8 @@ export async function getAllUnionData(
 const RECENT_KEEP_MS = 5 * 60_000;
 const OLD_KEEP_MS = 6 * 60 * 60_000;
 const memory = new Map<string, { at: number; rows: CollectionReportRow[] }>();
+// an entry was added / edited / deleted (or Retry was pressed): forget every remembered answer of this report
+registerCacheClearer(() => memory.clear());
 
 const keepMs = (to: string): number => {
   if (to >= todayIso()) return 0;

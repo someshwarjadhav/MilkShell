@@ -10,7 +10,7 @@ import {
   rowsFrom,
   type Obj,
 } from "../utils/loose";
-import { REPORT_INDEX } from "../../config/reportAccess";
+import { REPORT_INDEX } from "../../config/portal/reportAccess";
 
 /**
  * Report column access: DPU `GET https://dpu.shivinfotech.co.in/api/Login/UserReportConfig?userid=<id>`.

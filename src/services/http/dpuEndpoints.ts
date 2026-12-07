@@ -3,9 +3,10 @@ export const DPU_HOST = 'https://dpu.shivinfotech.co.in';
 export const DPU = {
  
   settings: '/Login/settings',
+  putVillage: '/Login/PutVillage', 
   getVillageId: '/Login/getVillageId', //                    GET    (was /home/getVillageId)
   userReportConfig: '/Login/UserReportConfig', //            GET    (was /home/userReportConfig)
-  farmerCollectionDpu: '/Login/FarmerCollectionDpu', //      GET    (was /home/farmercollectiondpu)
+  farmerCollectionDpu: '/Login/FarmerCollectionDpu', //      POST   body { Payload: encrypt({ Id: "7010101,7090812" }) } (was GET ?id=)
   farmerMaster: '/Login/FarmerMaster', //                    POST   (was /home/farmermaster)
   vlccCollection: '/Login/VlccCollection', //                GET    (was /home/VlccCollection)
 
@@ -65,4 +66,11 @@ export const DPU = {
   getSalesPurchase: '/Login/GetSalesPurchase',
 salePurchaseSave: '/Login/SalePurchaseSave',
 deleteSalesPurchase: '/Login/DeleteSalesPurchase',
+  // Milk Purchase Party + Tanker Dispatch (POST, body = { payload: XOR+base64 of the JSON })
+  addMilkPurchaseParty: '/Login/AddMilkPurchaseParty',
+  addTankerDispatch: '/Login/AddTankerDispatch',
+  milkPurchaseParties: '/Login/MilkPurchaseParties',
+  // Milk Reconciliation Report (POST, same sealed body as MilkPurchaseParties). Reply rows carry EntryType D / A.
+  // CONFIRM the exact API name with the backend team; it can also be set with VITE_MILK_RECONCILIATION_PATH.
+  milkReconciliation: import.meta.env.VITE_MILK_RECONCILIATION_PATH || '/Login/GetTankerDispatch',
 } as const;

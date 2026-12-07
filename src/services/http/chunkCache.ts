@@ -138,8 +138,15 @@ export function dayCacheSet(entries: Array<[string, unknown[]]>): void {
   });
 }
 
+
+const clearers = new Set<() => void>();
+export function registerCacheClearer(fn: () => void): void {
+  clearers.add(fn);
+}
+
 export function clearChunkCache(): void {
   mem.clear();
+  clearers.forEach((fn) => fn());
   void openDb().then((db) => {
     if (!db) return;
     try {

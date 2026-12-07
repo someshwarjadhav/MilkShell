@@ -2,8 +2,13 @@ import {
   decryptPayload,
   encryptPayload,
   hasEncryptionKey,
-} from "../../lib/crypto";
+} from "../../lib/portal/crypto";
 import { DPU_HOST } from "../http/dpuEndpoints";
+// STATIC LOGIN (disabled): uncomment these lines (and the block in loginApi) to use static login again
+// import {
+//   resolveStaticLogin,
+//   staticLoginActive,
+// } from "../../config/portal/staticLogin";
 import { ApiError } from "../http/errors";
 
 export interface LoginProfile {
@@ -371,7 +376,8 @@ export async function loginApi(
   username: string,
   password: string,
 ): Promise<LoginResult> {
-  // login always goes to the DPU API
+  
+
   if (!hasEncryptionKey()) {
     throw new ApiError(
       import.meta.env.DEV

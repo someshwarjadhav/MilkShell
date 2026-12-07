@@ -1,6 +1,6 @@
 import type * as React from 'react';
 import { UserPlus } from 'lucide-react';
-import { initials } from '../../lib/shared/format';
+import { initials } from '../../lib/format';
 import { cn } from '../../lib/cn';
 
 type Size = 'sm' | 'md' | 'lg';

@@ -5,6 +5,7 @@ import { apiDate } from "../utils/date";
 import { isObj, norm, rowsFrom, type Obj } from "../utils/loose";
 import { num } from "../utils/parse";
 import { getCashSummary } from "./cashPaymentSummary.api";
+import { getData as getFarmerMaster } from "../master/farmerMaster.api";
 
 export const PAY_FARMER_PATH = "/Login/MilkBillPaySummMA";
 
@@ -52,7 +53,7 @@ const FIELDS: Record<Exclude<keyof PayRow, "key" | "vlcId">, string[]> = {
     "villagename",
     "membername",
   ],
-  bankName: ["bankname", "bank", "banknm"],
+  bankName: ["bankname", "bank", "banknm", "farmerbank", "bankcode"],
   accountNo: [
     "accountno",
     "accountnumber",
@@ -60,8 +61,23 @@ const FIELDS: Record<Exclude<keyof PayRow, "key" | "vlcId">, string[]> = {
     "acno",
     "bankaccountno",
     "accountnum",
+    // the Farmer Master / DPU reply names the account number "farmerbankac" (and bnkaccno on save)
+    "farmerbankac",
+    "bnkaccno",
+    "bankac",
+    "bankaccount",
+    "farmerbankaccount",
+    "farmeraccountno",
   ],
-  ifsc: ["ifsc", "ifsccode", "ifscno"],
+  ifsc: [
+    "ifsc",
+    "ifsccode",
+    "ifscno",
+    "bankifsccode",
+    "bankifsc",
+    "bnkifsc",
+    "farmerbankbranch",
+  ],
   avgFat: ["avgfat", "averagefat", "fat", "afat"],
   avgSnf: ["avgsnf", "averagesnf", "snf", "asnf"],
   avgRate: ["avgrate", "averagerate", "rate", "arate"],
@@ -373,6 +389,50 @@ async function fillFromCash(
   });
 }
 
+/**
+ * The payment summary reply does not always carry the bank details (account no / bank / IFSC come back empty).
+ * Whatever is still empty is filled from the Farmer Master of the same centre, matched on centre + farmer id.
+ * A master that cannot be read never breaks the summary: the rows are then returned as they are.
+ */
+async function fillBankFromMaster(
+  rows: PayRow[],
+  vlcIds: string[],
+): Promise<PayRow[]> {
+  const need = new Set(
+    rows
+      .filter((r) => !r.accountNo || !r.ifsc || !r.bankName)
+      .map((r) => r.vlcId),
+  );
+  if (!need.size) return rows;
+  const by = new Map<
+    string,
+    { account: string; ifsc: string; bank: string }
+  >();
+  try {
+    const ids = vlcIds.filter((v) => need.has(v));
+    const master = await getFarmerMaster(ids.length ? ids : [...need]);
+    for (const m of master)
+      by.set(`${m.vlccid}|${idk(m.farmerId)}`, {
+        account: m.account,
+        ifsc: m.ifsc,
+        bank: m.bank,
+      });
+  } catch {
+    return rows;
+  }
+  if (!by.size) return rows;
+  return rows.map((r) => {
+    const m = by.get(`${r.vlcId}|${idk(r.id)}`);
+    if (!m) return r;
+    return {
+      ...r,
+      accountNo: r.accountNo || m.account,
+      ifsc: r.ifsc || m.ifsc,
+      bankName: r.bankName || m.bank,
+    };
+  });
+}
+
 export async function getPaymentSummary(
   type: PayType,
   from: string,
@@ -397,7 +457,10 @@ export async function getPaymentSummary(
   if (failed.length === vlcIds.length && vlcIds.length > 0)
     throw new ApiError(failed[0].message, "server");
   return {
-    rows: await fillFromCash(rows, from, to, vlcIds),
+    rows: await fillBankFromMaster(
+      await fillFromCash(rows, from, to, vlcIds),
+      vlcIds,
+    ),
     failed,
     total: vlcIds.length,
   };

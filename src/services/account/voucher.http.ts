@@ -3,7 +3,7 @@ import { directGet, gatewayGet, gatewayText, listOf } from "../http/client";
 import { dpuGet, dpuSave, dpuSaveAttempts, dpuWrite } from "../http/dpu";
 import { ApiError, EmptyReplyError } from "../http/errors";
 import { getSession } from "../session";
-import { encryptPayload, encryptXorPayload } from "../../lib/crypto";
+import { encryptPayload, encryptXorPayload } from "../../lib/portal/crypto";
 
 const gatewayRoot = (): string => {
   const root = BASE_URL || "https://smartx.shivinfotech.co.in";

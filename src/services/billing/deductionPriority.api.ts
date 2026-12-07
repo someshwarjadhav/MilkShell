@@ -1,4 +1,4 @@
-import { GLOBALS } from "../../lib/global";
+import { GLOBALS } from "../../lib/portal/global";
 import { ApiError } from "../http/errors";
 import { listHeads, type DeductionHead } from "../master/deductionMaster.api";
 

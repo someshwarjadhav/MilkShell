@@ -1,0 +1,259 @@
+@import url('https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap');
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ---- Palettes: Indigo (default), Emerald, Sunset, Ocean. Each has a light and a dark set. ---- */
+:root, :root[data-palette='indigo'] {
+  --bg: 245 244 252;
+  --panel: 255 255 255;
+  --soft: 236 233 249;
+  --line: 218 214 238;
+  --ink: 28 24 62;
+  --mute: 110 106 144;
+  --brand: 91 70 218;
+  --brand-ink: 255 255 255;
+  --deep: 26 21 66;
+  --deep-ink: 218 214 250;
+  --glow: 148 124 255;
+  --mix: 22 160 120;
+  --cream: 255 233 190;
+  --cow: 238 150 28;
+  --buffalo: 18 150 168;
+  --goat: 22 160 120;
+  --danger: 224 72 96;
+  --ok: 22 160 110;
+  --warn: 230 148 30;
+  color-scheme: light;
+}
+:root[data-palette='emerald'] {
+  --bg: 242 248 244;
+  --soft: 228 241 233;
+  --line: 208 228 216;
+  --ink: 14 44 32;
+  --mute: 94 124 108;
+  --brand: 18 150 98;
+  --deep: 10 48 34;
+  --deep-ink: 206 240 222;
+  --glow: 74 205 150;
+  --cow: 226 150 30;
+  --buffalo: 70 104 200;
+  --mix: 150 130 20;
+  --cream: 250 238 196;
+}
+:root[data-palette='sunset'] {
+  --bg: 253 246 243;
+  --soft: 252 235 228;
+  --line: 240 216 206;
+  --ink: 60 24 22;
+  --mute: 140 106 98;
+  --brand: 222 78 58;
+  --deep: 70 22 30;
+  --deep-ink: 252 220 210;
+  --glow: 255 140 96;
+  --cow: 232 160 30;
+  --buffalo: 120 84 190;
+  --mix: 26 150 130;
+  --cream: 255 236 200;
+}
+:root[data-palette='ocean'] {
+  --bg: 240 247 252;
+  --soft: 226 238 248;
+  --line: 206 224 240;
+  --ink: 12 36 64;
+  --mute: 90 120 150;
+  --brand: 20 112 214;
+  --deep: 10 34 72;
+  --deep-ink: 204 226 250;
+  --glow: 64 178 255;
+  --cow: 236 156 40;
+  --buffalo: 130 90 210;
+  --mix: 20 160 140;
+  --cream: 255 238 200;
+}
+
+.dark, .dark[data-palette='indigo'] {
+  --bg: 12 10 30;
+  --panel: 22 19 50;
+  --soft: 31 27 66;
+  --line: 48 43 90;
+  --ink: 232 230 252;
+  --mute: 150 146 190;
+  --brand: 140 118 255;
+  --brand-ink: 18 12 52;
+  --deep: 8 6 24;
+  --deep-ink: 218 214 250;
+  --glow: 176 156 255;
+  --mix: 60 200 156;
+  --cream: 255 233 190;
+  --cow: 248 176 70;
+  --buffalo: 56 190 206;
+  --goat: 60 200 156;
+  --danger: 244 108 130;
+  --ok: 60 200 144;
+  --warn: 248 176 70;
+  color-scheme: dark;
+}
+.dark[data-palette='emerald'] {
+  --bg: 8 20 15;
+  --panel: 14 33 25;
+  --soft: 20 46 35;
+  --line: 32 66 50;
+  --ink: 224 244 233;
+  --mute: 134 172 150;
+  --brand: 56 205 140;
+  --brand-ink: 4 36 22;
+  --deep: 5 16 12;
+  --glow: 120 232 186;
+  --cow: 244 176 70;
+  --buffalo: 126 156 240;
+  --mix: 206 190 70;
+}
+.dark[data-palette='sunset'] {
+  --bg: 24 11 12;
+  --panel: 38 18 20;
+  --soft: 52 25 27;
+  --line: 80 42 42;
+  --ink: 252 234 228;
+  --mute: 184 146 138;
+  --brand: 255 120 90;
+  --brand-ink: 52 12 8;
+  --deep: 16 6 8;
+  --glow: 255 170 130;
+  --cow: 250 186 70;
+  --buffalo: 166 130 240;
+  --mix: 60 200 176;
+}
+.dark[data-palette='ocean'] {
+  --bg: 7 16 30;
+  --panel: 13 28 50;
+  --soft: 19 40 68;
+  --line: 32 62 98;
+  --ink: 226 238 252;
+  --mute: 136 168 202;
+  --brand: 66 160 255;
+  --brand-ink: 4 22 48;
+  --deep: 4 12 26;
+  --glow: 124 206 255;
+  --cow: 250 180 76;
+  --buffalo: 170 136 250;
+  --mix: 60 206 180;
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    @apply bg-bg font-sans text-ink antialiased;
+    background-image:
+      radial-gradient(1100px 520px at 0% -12%, rgb(var(--brand) / .12), transparent 62%),
+      radial-gradient(800px 460px at 100% -6%, rgb(var(--glow) / .10), transparent 60%);
+    background-attachment: fixed;
+  }
+  h1, h2, h3, h4 { @apply font-display tracking-tight; }
+  :focus-visible { outline: 2px solid rgb(var(--brand)); outline-offset: 2px; border-radius: 8px; }
+  ::selection { background: rgb(var(--brand) / .25); }
+  input[type='date']::-webkit-calendar-picker-indicator { opacity: .6; cursor: pointer; }
+  * { scrollbar-width: thin; scrollbar-color: rgb(var(--line)) transparent; }
+}
+
+@layer components {
+  .wave-a { animation: wave 5s linear infinite; }
+  .wave-b { animation: wave 8s linear infinite reverse; }
+  .skeleton {
+    background: linear-gradient(90deg, rgb(var(--soft)) 25%, rgb(var(--line) / .6) 37%, rgb(var(--soft)) 63%);
+    background-size: 200% 100%;
+    animation: shimmer 1.6s linear infinite;
+  }
+  .tnum { font-variant-numeric: tabular-nums; }
+  .glass { background: rgb(var(--panel) / .72); backdrop-filter: blur(14px); }
+  .ring-brand { box-shadow: 0 0 0 1px rgb(var(--brand) / .35), 0 10px 30px -12px rgb(var(--brand) / .5); }
+  .bar-grow { transform-origin: bottom; animation: barGrow .7s cubic-bezier(.2,.8,.2,1) both; }
+  .fill-grow { transform-origin: left; animation: fillGrow .9s cubic-bezier(.2,.8,.2,1) both; }
+  /* the one scroll bar of the dropdown list: visible on the light panel and on dark themes */
+  .dd-scroll { scrollbar-width: thin; scrollbar-color: rgb(var(--mute) / 0.45) transparent; }
+  .dd-scroll::-webkit-scrollbar { width: 8px; }
+  .dd-scroll::-webkit-scrollbar-track { background: transparent; margin: 4px 0; }
+  .dd-scroll::-webkit-scrollbar-thumb { background: rgb(var(--mute) / 0.4); border-radius: 9999px; }
+  .dd-scroll::-webkit-scrollbar-thumb:hover { background: rgb(var(--mute) / 0.65); }
+
+  /* ---- ported from SmartX (same classes, MilkShell colours) ---- */
+  .surface-hero { background: linear-gradient(135deg, rgb(var(--deep) / .82) 0%, rgb(var(--brand) / .7) 100%); }
+  .safe-top { padding-top: env(safe-area-inset-top, 0px); }
+  .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .grid-dots { background-image: radial-gradient(rgb(255 255 255 / .1) 1px, transparent 1px); background-size: 22px 22px; }
+  .thin-scrollbar { scrollbar-width: auto; scrollbar-color: auto; }
+  .thin-scrollbar::-webkit-scrollbar { width: 8px; height: 8px; }
+  .thin-scrollbar::-webkit-scrollbar-track { background: transparent; }
+  .thin-scrollbar::-webkit-scrollbar-thumb { background: rgb(255 255 255 / .28); border-radius: 9999px; }
+  .thin-scrollbar::-webkit-scrollbar-thumb:hover { background: rgb(255 255 255 / .5); }
+  @supports not selector(::-webkit-scrollbar) { .thin-scrollbar { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .3) transparent; } }
+  .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; width: 0; height: 0; }
+  .scroll-x { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  /* Report tables: names keep a fixed width and a long value ends with "..." instead of stretching the table */
+  .clip-cells td, .clip-cells th { max-width: var(--cell-max, 15rem); overflow: hidden; text-overflow: ellipsis; }
+  .clip-cells td:focus-within { overflow: visible; }
+  .clip-cells td .truncate { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+}
+
+@keyframes wave { to { transform: translateX(-90px); } }
+@keyframes barGrow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes fillGrow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes flow { to { stroke-dashoffset: -24; } }
+.flow-line { stroke-dasharray: 6 6; animation: flow 1s linear infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+}
+
+@media print {
+  :root, .dark {
+    color-scheme: light;
+    --bg: 255 255 255;
+    --panel: 255 255 255;
+    --soft: 233 241 245;
+    --line: 214 226 232;
+    --ink: 14 42 58;
+    --mute: 98 125 140;
+  }
+  html, body { background: #fff !important; color: #0e2a3a !important; }
+  body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  header, aside, footer, button, [role='dialog'] { display: none !important; }
+  main { max-width: none !important; padding: 0 !important; }
+  .bg-deep, .bg-brand, .bg-soft, .bg-brand\/12, .bg-danger\/10 { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .shadow-lift, .shadow-pop, .shadow-sm { box-shadow: none !important; }
+  .overflow-x-auto { overflow: visible !important; }
+  table { page-break-inside: auto; }
+  tr { page-break-inside: avoid; page-break-after: auto; }
+  @page { margin: 14mm; }
+}
+
+/* ---- SmartX tanker + loader animations (same behaviour, theme colours come from the variables above) ---- */
+.tk-wave-a { animation: wave 3.2s linear infinite; }
+.tk-wave-b { animation: wave 5.4s linear infinite reverse; }
+@keyframes tk-spin { to { transform: rotate(360deg); } }
+.tk-spin { transform-box: fill-box; transform-origin: center; }
+[data-moving="1"] .tk-spin { animation: tk-spin .5s linear infinite; }
+@keyframes tk-drip { 0% { transform: translateY(0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(40px); opacity: 0; } }
+.tk-drip { animation: tk-drip .9s ease-in infinite; }
+@keyframes tk-road { to { stroke-dashoffset: -36; } }
+[data-moving="1"] .tk-road { animation: tk-road .5s linear infinite; }
+.tk-stream { opacity: 0; stroke-dasharray: 5 5; }
+[data-filling="1"] .tk-stream { opacity: 1; animation: tk-road .35s linear infinite; }
+@keyframes tl-spin { to { transform: rotate(360deg); } }
+@keyframes tl-halo { 0%, 100% { transform: scale(.85); opacity: .6; } 50% { transform: scale(1.1); opacity: 1; } }
+@keyframes tl-drop { 0%, 100% { transform: translateY(1px) scale(.94); } 50% { transform: translateY(-2px) scale(1.06); } }
+@keyframes tl-bar { 0% { transform: translateX(-100%); } 100% { transform: translateX(200%); } }
+@keyframes tl-hint { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes tl-card { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.tl-ring { transform-origin: 32px 32px; animation: tl-spin .7s linear infinite; }
+.tl-ring-2 { transform-origin: 32px 32px; animation: tl-spin 1.1s linear infinite reverse; }
+.tl-halo { animation: tl-halo 1.2s ease-in-out infinite; }
+.tl-drop { animation: tl-drop .9s ease-in-out infinite; }
+.tl-bar { animation: tl-bar .9s ease-in-out infinite; }
+.tl-hint { animation: tl-hint .45s ease-out both; }
+.tl-card { animation: tl-card .15s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .tl-ring, .tl-ring-2, .tl-halo, .tl-drop, .tl-bar, .tl-hint, .tl-card { animation: none; }
+}

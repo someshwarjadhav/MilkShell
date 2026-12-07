@@ -1,6 +1,6 @@
 import type * as React from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { MilkCan } from '../Illustrations';
+import { MilkCan } from '../operations/Illustrations';
 
 interface Props {
   title: string;

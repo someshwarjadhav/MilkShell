@@ -1,5 +1,5 @@
 import type * as React from 'react';
-import { BANSI_DECIMALS, BANSI_HEAD, bansiDmy, type BansiLine } from '../../lib/bansiExcel';
+import { BANSI_DECIMALS, BANSI_HEAD, bansiDmy, type BansiLine } from '../../assets/excel/bansiExcel';
 import { cn } from '../../lib/cn';
 import { clipTitle } from '../../lib/clipTitle';
 

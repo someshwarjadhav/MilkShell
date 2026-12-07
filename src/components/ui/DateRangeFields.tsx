@@ -1,7 +1,7 @@
 import type * as React from "react";
 import { useState } from "react";
 import { ArrowRight, CalendarDays } from "lucide-react";
-import { TextField } from "../shared/ui/Fields";
+import { TextField } from "./Fields";
 import {
   MAX_PAST_MONTHS,
   MAX_RANGE_MONTHS,

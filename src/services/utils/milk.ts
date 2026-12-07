@@ -4,7 +4,7 @@ import {
   MILK_COW,
   MILK_MIX,
   shiftName,
-} from "../../lib/global";
+} from "../../lib/portal/global";
 
 export type Kind = "cow" | "buffalo" | "goat" | "mix";
 

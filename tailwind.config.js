@@ -27,13 +27,13 @@ export default {
         warn: c('warn'),
       },
       fontFamily: {
-        display: ['"Bricolage Grotesque"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        sans: ['"Instrument Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        display: ['Sora', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        sans: ['Manrope', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
       boxShadow: {
-        lift: '0 1px 0 rgb(var(--line) / .6), 0 12px 32px -16px rgb(var(--deep) / .28)',
+        lift: '0 1px 2px rgb(var(--deep) / .06), 0 18px 40px -22px rgb(var(--brand) / .45)',
         pop: '0 24px 60px -20px rgb(var(--deep) / .45)',
-        card: '0 1px 0 rgb(var(--line) / .6), 0 12px 32px -16px rgb(var(--deep) / .28)',
+        card: '0 1px 2px rgb(var(--deep) / .05), 0 14px 34px -22px rgb(var(--brand) / .40)',
       },
       keyframes: {
         drip: {

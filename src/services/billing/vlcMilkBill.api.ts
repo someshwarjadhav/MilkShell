@@ -2,7 +2,7 @@ import { dpuReadAttempts, type SaveAttempt } from "../http/dpu";
 import { clearRequestMemo } from "../http/client";
 import { ApiError, EmptyReplyError } from "../http/errors";
 import { isObj, norm, type Obj } from "../utils/loose";
-import { encryptPayload } from "../../lib/crypto";
+import { encryptPayload } from "../../lib/portal/crypto";
 
 /**
  * VLC milk bill from the DPU API (POST, Bearer token, encrypted reply):

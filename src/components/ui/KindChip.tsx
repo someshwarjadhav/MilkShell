@@ -1,5 +1,5 @@
 import type * as React from 'react';
-import type { MilkKind } from '../../types/dairy';
+import type { MilkKind } from '../../types';
 import { cn } from '../../lib/cn';
 
 export const KIND_LABEL: Record<MilkKind, string> = { cow: 'Cow', buffalo: 'Buffalo', mix: 'Mix' };
