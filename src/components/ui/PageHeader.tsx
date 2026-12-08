@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 
 export const PageHeader: React.FC<{ title: string; subtitle?: string; actions?: ReactNode; className?: string }> = ({ title, subtitle, actions, className }) => (
-  <div className={cn('flex flex-wrap items-end justify-between gap-3', className)}>
+  <div className={cn('mb-5 flex flex-wrap items-end justify-between gap-3 sm:mb-6', className)}>
     <div className="flex min-w-0 items-stretch gap-3.5">
     <span className="w-1.5 shrink-0 rounded-full bg-gradient-to-b from-brand to-glow" aria-hidden />
     <div className="min-w-0">

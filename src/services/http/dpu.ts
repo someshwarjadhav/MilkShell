@@ -5,8 +5,9 @@ import {
   decryptPayload,
   decryptXorPayload,
   encryptPayload,
+  encryptXorPayload,
   hasEncryptionKey,
-} from "../../lib/crypto";
+} from "../../lib/portal/crypto";
 import { DPU_HOST } from "./dpuEndpoints";
 
 export const DPU_BASE = (
@@ -470,5 +471,45 @@ export async function dpuReadAttempts<T>(
       : `The server refused all ${log.length} request layouts. Server said: ` +
           distinct.map((m, i) => `(${i + 1}) ${m}`).join(" "),
     "server",
+  );
+}
+
+
+const READ_REFUSED = /invalid\s*encrypted|decrypt|payload\s*field\s*is\s*required/i;
+
+export function dpuReadEncrypted(
+  key: string,
+  path: string,
+  value: Record<string, unknown>,
+): Promise<unknown> {
+  if (!hasEncryptionKey())
+    throw new ApiError(
+      "VITE_ENCRYPTION_KEY is missing in .env.local. Add it and restart `npm run dev`.",
+      "config",
+    );
+  const attempts: SaveAttempt[] = [
+    { label: "aes", path, body: { Payload: encryptPayload(value) } },
+    { label: "xor", path, body: { payload: encryptXorPayload(value) } },
+    { label: "xor-capital", path, body: { Payload: encryptXorPayload(value) } },
+  ];
+  return dpuReadAttempts(
+    key,
+    attempts,
+    (reply) => {
+      // some layouts answer 200 with { Success: false, Message: "Invalid encrypted payload." }: treat as refused
+      if (isObj(reply)) {
+        const ok = reply.Success ?? reply.success;
+        const msg = String(reply.Message ?? reply.message ?? "").trim();
+        if (
+          (ok === false || String(ok).toLowerCase() === "false") &&
+          READ_REFUSED.test(msg)
+        )
+          throw new ApiError(msg, "server");
+      }
+      if (typeof reply === "string" && READ_REFUSED.test(reply))
+        throw new ApiError(reply.trim().slice(0, 200), "server");
+      return reply;
+    },
+    "POST",
   );
 }

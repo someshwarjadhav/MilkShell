@@ -1,8 +1,8 @@
 import type * as React from 'react';
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
-import type { Thresholds } from '../types';
-import { DEFAULT_THRESHOLDS } from '../lib/quality';
-import { useAuth } from './AuthContext';
+import type { Thresholds } from '../types/operations';
+import { DEFAULT_THRESHOLDS } from '../lib/portal/quality';
+import { useAuth } from './portal/AuthContext';
 
 interface DataCtx {
   dairyName: string;
@@ -31,7 +31,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setT(t);
     try { localStorage.setItem(KEY, JSON.stringify(t)); } catch { }
   }, []);
-  const value = useMemo<DataCtx>(() => ({ dairyName: user?.dairyName || 'SmartX dairy', thresholds, setThresholds }), [user?.dairyName, thresholds, setThresholds]);
+  const value = useMemo<DataCtx>(() => ({ dairyName: user?.dairyName || 'MilkShell dairy', thresholds, setThresholds }), [user?.dairyName, thresholds, setThresholds]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 };
 

@@ -4,7 +4,7 @@ import { gatewayText, parseGatewayText } from '../http/client';
 import { ApiError } from '../http/errors';
 import { getSession } from '../session';
 import { norm, rowsFrom, type Obj } from '../utils/loose';
-import { PLANT_KEY, vaultLoad, vaultSave } from '../../lib/vault';
+import { PLANT_KEY, vaultLoad, vaultSave } from '../../lib/portal/vault';
 
 
 

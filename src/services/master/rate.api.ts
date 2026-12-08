@@ -1,13 +1,8 @@
 import { clearRequestMemo } from "../http/client";
-import {
-  dpuGet,
-  dpuSaveAttempts,
-  encryptedShapes,
-  type SaveAttempt,
-} from "../http/dpu";
+import { dpuGet, dpuSaveAttempts, type SaveAttempt } from "../http/dpu";
 import { DPU } from "../http/dpuEndpoints";
 import { ApiError } from "../http/errors";
-import { encryptXorPayload } from "../../lib/crypto";
+import { encryptXorPayload } from "../../lib/portal/crypto";
 import { isObj, norm, pick, type Obj } from "../utils/loose";
 import { vlccName } from "../vlcc/names";
 
@@ -225,8 +220,7 @@ export interface RateUpload {
   currentrate?: string;
 }
 
-// DPU API: POST https://dpu.shivinfotech.co.in/api/Login/RateExcel
-// Body { "Payload": "<XOR + base64 text>" }. Layout confirmed with the server: the old portal's form fields inside the Payload.
+// Body { "Payload": "<XOR + base64 text>" }. Only the confirmed layout ("xor-portal-exact") is sent.
 export async function saveRateExcel(body: RateUpload): Promise<string> {
   let chart: unknown[] = [];
   try {
@@ -238,23 +232,7 @@ export async function saveRateExcel(body: RateUpload): Promise<string> {
   if (!chart.length)
     throw new ApiError("The rate file has no rows to upload.", "parse");
 
-  const current = body.currentrate?.trim() ? body.currentrate : "0";
   const iso = body.effectivedate;
-  const endpoint = "/Login/RateExcel";
-  const enc = (v: unknown) => encryptedShapes(v)[0];
-  const PASCAL: Record<string, string> = {
-    json: "Json",
-    stationid: "StationId",
-    milktype: "MilkType",
-    shift: "Shift",
-    trdate: "TrDate",
-    effectivedate: "EffectiveDate",
-    currentrate: "CurrentRate",
-  };
-  const pascal = (o: Record<string, unknown>) =>
-    Object.fromEntries(Object.entries(o).map(([k, v]) => [PASCAL[k] ?? k, v]));
-
-  // Exactly what the old working portal sends (form fields json, stationid, milktype, shift, trdate, ...).
   const portal = {
     json: body.json,
     stationid: body.stationid,
@@ -262,21 +240,17 @@ export async function saveRateExcel(body: RateUpload): Promise<string> {
     shift: body.shift,
     trdate: iso,
     effectivedate: iso,
-    currentrate: current,
+    currentrate: body.currentrate?.trim() ? body.currentrate : "0",
   };
 
-  // The server wants { "Payload": "<XOR + base64>" } (same scheme as its replies); the object inside has the same
-  // field names as the old portal's form (json, stationid, milktype, shift, trdate ...). Confirmed working: "xor-portal-exact".
-  const xor = (v: unknown) => ({ Payload: encryptXorPayload(v) });
   const attempts: SaveAttempt[] = [
-    { label: "xor-portal-exact", path: endpoint, body: xor(portal) },
     {
-      label: "xor-portal-exact-pascal",
-      path: endpoint,
-      body: xor(pascal(portal)),
+      label: "xor-portal-exact",
+      path: "/Login/RateExcel",
+      get body() {
+        return { Payload: encryptXorPayload(portal) };
+      },
     },
-    { label: "xor-chart-only", path: endpoint, body: xor(chart) },
-    { label: "portal-exact", path: endpoint, body: enc(portal) },
   ];
 
   const message = await dpuSaveAttempts("RateExcel", attempts);
@@ -284,10 +258,6 @@ export async function saveRateExcel(body: RateUpload): Promise<string> {
   return message || "Done";
 }
 
-// The two PUT endpoints below take their values in the URL, but the server answers 415 (Unsupported Media Type) to a
-// PUT that has no JSON body. So they are sent with Content-Type: application/json and a body. Which body the server
-// wants is not published, so the bodies are tried in order (only 400 / 415 / 422 moves on to the next one) and the one
-// that works is remembered.
 const cap = (k: string) => k.charAt(0).toUpperCase() + k.slice(1);
 const putAttempts = (
   path: string,
@@ -295,8 +265,6 @@ const putAttempts = (
 ): SaveAttempt[] => {
   const xor = (v: unknown) => ({ Payload: encryptXorPayload(v) });
   return [
-    // the server answered "The Payload field is required" to an empty body and "not a valid Base-64 string" to AES text,
-    // so Payload must be XOR + base64 text. The values also stay in the URL.
     { label: "xor-params", path, body: xor(params) },
     {
       label: "xor-params-pascal",
@@ -314,7 +282,6 @@ const putAttempts = (
   ];
 };
 
-// DPU API: PUT https://dpu.shivinfotech.co.in/api/Login/updateCollectionRate?vlccid=&rateDate=&type=&rateid=&fromdate=&todate=
 export async function updateRate(p: {
   vlccid: string;
   rateDate: string;
@@ -335,7 +302,6 @@ export async function updateRate(p: {
   return message || "Done";
 }
 
-// DPU API: PUT https://dpu.shivinfotech.co.in/api/Login/dpuSyncAsync?status=&villageid=&rateid=&type=
 export async function syncAsyncRate(p: {
   status: string;
   villageid: string;

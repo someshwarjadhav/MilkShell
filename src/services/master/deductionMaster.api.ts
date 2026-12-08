@@ -1,4 +1,4 @@
-import { GLOBALS } from "../../lib/global";
+import { GLOBALS } from "../../lib/portal/global";
 import { ApiError } from "../http/errors";
 
 /**
@@ -52,8 +52,24 @@ export const emptyHead = (): HeadInput => ({
 const scope = () => String(GLOBALS.plantid || GLOBALS.mccid || "default");
 export const HEADS_KEY = () => `smartx.deductionMaster.${scope()}`;
 
-/** No sample / dummy heads: a plant starts with an empty list and only shows what it has saved. */
-const SEED: DeductionHead[] = [];
+/** true: the first time a plant opens this page it gets the sample list below. Set false to start with an empty list. */
+export const SEED_SAMPLE_DATA = true;
+
+const SAMPLE: DeductionHead[] = [
+  { code: "5001", name: "Milk Advance", type: "Variable", nature: "Deduction" },
+  { code: "5002", name: "Cattle Feed", type: "Variable", nature: "Deduction" },
+  { code: "5003", name: "Commission", type: "Standard", nature: "Deduction" },
+  { code: "5004", name: "Transport", type: "Fix", nature: "Deduction" },
+  { code: "5005", name: "Loan Recovery", type: "Fix", nature: "Deduction" },
+  { code: "5006", name: "Insurance", type: "Fix", nature: "Deduction" },
+  { code: "5007", name: "Member Thev", type: "Standard", nature: "Deduction" },
+  { code: "5008", name: "Group Advance", type: "Percentage", nature: "Deduction" },
+  { code: "5009", name: "Vet Medicine", type: "On Bill Wise", nature: "Deduction" },
+  { code: "5010", name: "Incentive", type: "Standard", nature: "Addition" },
+  { code: "5011", name: "Bonus", type: "Percentage", nature: "Addition" },
+];
+
+const SEED: DeductionHead[] = SEED_SAMPLE_DATA ? SAMPLE : [];
 
 const isType = (v: unknown): v is DeductionType =>
   (DEDUCTION_TYPES as readonly string[]).includes(String(v));
@@ -90,7 +106,7 @@ function readStore(): DeductionHead[] {
     }
     return clean(JSON.parse(raw));
   } catch {
-    return SEED.map((h) => ({ ...h })); // storage blocked: empty list
+    return SEED.map((h) => ({ ...h })); // storage blocked: still show the sample list
   }
 }
 

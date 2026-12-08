@@ -1,6 +1,6 @@
 import { clearRequestMemo } from "./client";
 import { dpuSaveAttempts, encryptedShapes, type SaveAttempt } from "./dpu";
-import { encryptXorPayload } from "../../lib/crypto";
+import { encryptXorPayload } from "../../lib/portal/crypto";
 import { ApiError } from "./errors";
 import { isObj, norm, type Obj } from "../utils/loose";
 

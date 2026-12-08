@@ -5,6 +5,7 @@ import { dpuSaveQuery } from "../http/dpuHelpers";
 import { DPU } from "../http/dpuEndpoints";
 import { ApiError } from "../http/errors";
 import { rowsOfReply } from "../farmer/farmer.api";
+import { invalidateAllData } from "../../hooks/useQuery";
 
 export const MANAGE_LIST_PATH = DPU.farmerCollection;
 export const MANAGE_UPDATE_PATH = "/dairy/dairy/updatemilkentry";
@@ -139,6 +140,8 @@ export async function updateEntry(e: UpdateEntry): Promise<number> {
     method: "GET",
   });
   clearRequestMemo();
+  // the entry changed: every report that shows it (Farmer Collection ...) must load fresh data
+  invalidateAllData();
   const { message } = readReply(text);
   const rate = parseFloat(message);
   if (!Number.isFinite(rate))
@@ -155,10 +158,13 @@ export async function deleteEntry(row: {
   date: string;
 }): Promise<string> {
   // DPU: DELETE /api/Login/FarmerCollectionDelete?id=<record id>
-  return dpuSaveQuery(
+  const message = await dpuSaveQuery(
     "FarmerCollectionDelete",
     MANAGE_DELETE_PATH,
     { id: row.recordId, recordid: row.recordId },
     "DELETE",
   );
+  // the entry is gone: every report that showed it (Farmer Collection ...) must load fresh data
+  invalidateAllData();
+  return message;
 }

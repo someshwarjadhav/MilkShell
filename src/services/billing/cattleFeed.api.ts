@@ -2,7 +2,7 @@ import { clearRequestMemo } from "../http/client";
 import { dpuGet } from "../http/dpu";
 import { DPU } from "../http/dpuEndpoints";
 import { ApiError } from "../http/errors";
-import { GLOBALS } from "../../lib/global";
+import { GLOBALS } from "../../lib/portal/global";
 import { isObj, norm, rowsFrom, type Obj } from "../utils/loose";
 import { num } from "../utils/parse";
 

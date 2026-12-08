@@ -1,5 +1,5 @@
 import type * as React from 'react';
-import { runSpans } from '../../lib/exporters';
+import { runSpans } from '../../assets/excel/exporters';
 import { cn } from '../../lib/cn';
 import { clipTitle } from '../../lib/clipTitle';
 

@@ -1,5 +1,5 @@
 import { BASE_URL, REQUEST_TIMEOUT_MS } from "../config";
-import { encryptPayload, hasEncryptionKey } from "../../lib/crypto";
+import { encryptPayload, hasEncryptionKey } from "../../lib/portal/crypto";
 import { ApiError } from "../http/errors";
 
 const HOST = BASE_URL || "https://smartx.shivinfotech.co.in";

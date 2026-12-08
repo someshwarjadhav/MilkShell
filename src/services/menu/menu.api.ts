@@ -1,4 +1,4 @@
-import { asFlag } from "../report/report.api";
+import { asFlag } from "../report/report.api.ts";
 import { dpuGet } from "../http/dpu";
 import {
   isObj,
@@ -222,10 +222,18 @@ const ROUTES: Array<{ to: string; aliases: string[] }> = [
     aliases: ["farmerwisecollection", "farmerwise"],
   },
   {
+    to: "/reports/vlcc-collection",
+    aliases: ["vlcccollection", "vlccollection"],
+  },
+  {
     to: "/reports/vlcc",
-    aliases: ["vlcccollection", "vlccollection", "vlcccollectionreport"],
+    aliases: ["vlcccollectionreport", "vlccollectionreport"],
   },
   { to: "/reports/cleaning", aliases: ["cleaningreport", "cleaning"] },
+  {
+    to: "/reports/milk-reconciliation",
+    aliases: ["milkreconciliationreport", "milkreconciliation"],
+  },
   { to: "/reports/eko-calibration", aliases: ["ekocalibration"] },
   { to: "/reports/eko-correction", aliases: ["ekocorrection"] },
   {
@@ -240,6 +248,14 @@ const ROUTES: Array<{ to: string; aliases: string[] }> = [
   {
     to: "/transactions/sale-entry",
     aliases: ["saleentry", "cattlefeedsale", "cattlefeedsalesinglecode"],
+  },
+  {
+    to: "/master/purchase-party",
+    aliases: ["purchaseparty", "milkpurchaseparty", "partymaster", "party"],
+  },
+  {
+    to: "/transactions/dispatch",
+    aliases: ["dispatch", "dispatchdetails", "tankerdispatch", "milkdispatch"],
   },
   {
     to: "/transactions/deduction-entry",

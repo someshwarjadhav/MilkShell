@@ -4,9 +4,15 @@ export const BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(
   "",
 );
 
-export const STIPL_BASE = (
-  import.meta.env.VITE_STIPL_BASE_URL || "https://stipldrive.ddns.net"
-).replace(/\/+$/, "");
+const STIPL_DIRECT = "https://stipldrive.ddns.net";
+const STIPL_ENV = (import.meta.env.VITE_STIPL_BASE_URL || STIPL_DIRECT).replace(
+  /\/+$/,
+  "",
+);
+// "/stipl" is only a Vite dev-server proxy (npm run dev). The deployed site has no such path
+// (it returned 404 for /stipl/home/UpdateFarmerBuff), so a build always calls the real STIPL host.
+export const STIPL_BASE =
+  !import.meta.env.DEV && STIPL_ENV.startsWith("/") ? STIPL_DIRECT : STIPL_ENV;
 
 export const REPORT_CONFIG_URL =
   import.meta.env.VITE_REPORT_CONFIG_URL ||

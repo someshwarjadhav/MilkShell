@@ -5,7 +5,7 @@ import {
   parseGatewayText,
   type Priority,
 } from "../http/client";
-import { dpuGet, dpuPostJson, dpuUrl, openDpuReply } from "../http/dpu";
+import {  dpuPostJson, dpuUrl, openDpuReply } from "../http/dpu";
 import { DPU } from "../http/dpuEndpoints";
 import {
   dpuCollectionWaves,
@@ -492,16 +492,7 @@ export async function fetchDpuFarmerMaster(
     const got = parse(await dpuFarmerMaster(vlccid, 1));
     if (got.length) return got;
   } catch (e) {}
-  for (const param of ["vlccid", "VillageIds", "id"]) {
-    try {
-      const got = parse(
-        await dpuGet(
-          `/Login/GetFarmer?${param}=${encodeURIComponent(vlccid)}`,
-          1,
-        ),
-      );
-      if (got.length) return got;
-    } catch (e) {}
-  }
+  // NOTE: GET /Login/GetFarmer needs farmerid AND vlccid. Calling it with only the vlccid
+  // always returns 400, so there is no GET fallback here. FarmerMaster (POST) is the list API.
   return [];
 }

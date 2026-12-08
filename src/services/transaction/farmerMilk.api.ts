@@ -1,7 +1,8 @@
 import { clearRequestMemo, listOf } from "../http/client";
+import { invalidateAllData } from "../../hooks/useQuery";
 import { dpuGet, dpuPostJson, dpuSaveAttempts, withNumbers } from "../http/dpu";
 import { DPU } from "../http/dpuEndpoints";
-import { encryptXorPayload } from "../../lib/crypto";
+import { encryptXorPayload } from "../../lib/portal/crypto";
 import { ApiError } from "../http/errors";
 import { mapMaster, type MasterFarmer } from "../farmer/farmerBook";
 import { isObj, norm, rowsFrom } from "../utils/loose";
@@ -11,7 +12,7 @@ import {
   showRate,
   toIsoDate,
   type RateGrid,
-} from "../master/rate.api";
+} from "../master/rate.api.ts";
 
 // DPU API: https://dpu.shivinfotech.co.in/api/Login/<endpoint>
 export const FARMER_MASTER_PATH = DPU.farmerMaster;
@@ -398,5 +399,7 @@ export async function postFarmerMilk(entry: FarmerMilkEntry): Promise<string> {
     { label: "xor-data-text", path, body: xor({ data: JSON.stringify(rows) }) },
   ]);
   clearRequestMemo();
+ 
+  invalidateAllData();
   return message;
 }

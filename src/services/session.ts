@@ -1,5 +1,5 @@
 import { ENV_MCC_ID, ENV_STATION_ID, ENV_VLCC_IDS } from './config';
-import { GLOBALS } from '../lib/global';
+import { GLOBALS } from '../lib/portal/global';
 import { VILLAGE_NAMES } from './vlcc/villages';
 
 export interface SmartxSession {

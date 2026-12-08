@@ -8,16 +8,21 @@ import {
   dpuGet,
   dpuUrl,
   dpuReadAttempts,
+  dpuReadEncrypted,
   dpuSaveAttempts,
   type SaveAttempt,
 } from "../http/dpu";
 import { ApiError } from "../http/errors";
-import { encryptXorPayload } from "../../lib/crypto";
+import { encryptXorPayload } from "../../lib/portal/crypto";
 import { isObj, pickLike, rowsFrom } from "../utils/loose";
 import { pickLoose } from "../farmer/farmerBook";
 import type { RawLoose } from "../types/raw";
-import type { FarmerInput } from "./farmerMaster.rules";
+import type { FarmerInput } from "./farmerMaster.rules.ts";
 import { DPU } from "../http/dpuEndpoints";
+import {
+  invalidateFarmerNames,
+  setMasterName,
+} from "../farmer/farmerNames.ts";
 
 export const FARMER_LIST_PATH = "/Login/FarmerMaster";
 export const FARMER_MAXID_PATH = "/Login/FarmerCollectionDpu";
@@ -250,12 +255,19 @@ function rememberVerified(
 export async function getMaxId(vlccid: string): Promise<number | null> {
   let json: unknown;
   try {
-    json = unwrapReply(await dpuGet(`${FARMER_MAXID_PATH}?id=${q(vlccid)}`, 0));
+    // POST /Login/FarmerCollectionDpu  body { Payload: encrypt({ Id: "<vlccid>" }) }
+    json = unwrapReply(
+      await dpuReadEncrypted("FarmerCollectionDpu", FARMER_MAXID_PATH, {
+        Id: vlccid,
+      }),
+    );
   } catch (e) {
     // second spelling of the parameter; if this fails too the caller falls back to the list
     if (!(e instanceof ApiError) || e.kind !== "server") throw e;
     json = unwrapReply(
-      await dpuGet(`${FARMER_MAXID_PATH}?vlccid=${q(vlccid)}`, 0),
+      await dpuReadEncrypted("FarmerCollectionDpu", FARMER_MAXID_PATH, {
+        VlccId: vlccid,
+      }),
     );
   }
   if (typeof json === "number") return json;
@@ -394,12 +406,20 @@ export async function postData(
     { label: "xor-array-farmer-int", path: FARMER_SAVE_PATH, body: xor([row]) },
   ]);
   clearRequestMemo();
+  // Farmer Master is the source of truth: collection reports must show the new name
+  setMasterName(f.vlccid, f.farmerId, f.name);
   return message;
 }
 
 // POST /api/Login/FarmerExcelSave  (root = list; the field types are tried the same way)
-export async function postExcel(list: FarmerInput[]): Promise<string> {
-  const rows = list.map(toExcelPayload) as Array<Record<string, unknown>>;
+//
+// The server's Excel stored procedure puts the `farmercow` text ("cow" / "buff") into an INT column and fails with
+// "Conversion failed when converting the nvarchar value 'cow' to data type int." (the single-farmer FarmerSave
+// accepts the same text). So: try as it is first; if the server gives exactly that error, import the rows with an
+// empty farmercow (an empty text converts to 0, no error) and then set cow / buff for each farmer with FarmerSave.
+const COW_INT_ERROR = /converting the \w*varchar value '[^']*' to data type int/i;
+
+async function sendExcelRows(rows: Array<Record<string, unknown>>) {
   const str = (k: string) => (r: Record<string, unknown>) => ({
     ...r,
     [k]: String(r[k]),
@@ -408,7 +428,7 @@ export async function postExcel(list: FarmerInput[]): Promise<string> {
   const villageStatusText = villageText.map(str("farmerstatus"));
   const allText = villageStatusText.map(str("farmerid"));
   const path = FARMER_EXCEL_PATH;
-  const message = await dpuSaveAttempts("FarmerExcelSave", [
+  return dpuSaveAttempts("FarmerExcelSave", [
     { label: "xor-array", path, body: xor(rows) },
     { label: "xor-array-village-text", path, body: xor(villageText) },
     {
@@ -418,7 +438,39 @@ export async function postExcel(list: FarmerInput[]): Promise<string> {
     },
     { label: "xor-array-all-text", path, body: xor(allText) },
   ]);
+}
+
+export async function postExcel(list: FarmerInput[]): Promise<string> {
+  const rows = list.map(toExcelPayload) as Array<Record<string, unknown>>;
+  let message: string;
+  try {
+    message = await sendExcelRows(rows);
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    if (!COW_INT_ERROR.test(why) || !list.some((f) => (f.cow ?? "").trim()))
+      throw e;
+    // 1) import without the cow / buff text
+    message = await sendExcelRows(rows.map((r) => ({ ...r, farmercow: "" })));
+    // 2) set cow / buff for each farmer through FarmerSave (accepts the text)
+    const withCow = list.filter((f) => (f.cow ?? "").trim());
+    let failed = 0;
+    for (let i = 0; i < withCow.length; i += 5) {
+      const results = await Promise.allSettled(
+        withCow.slice(i, i + 5).map((f) => postData(f, true)),
+      );
+      failed += results.filter((r) => r.status === "rejected").length;
+    }
+    clearRequestMemo();
+    invalidateFarmerNames();
+    if (failed)
+      throw new ApiError(
+        `Farmers were imported, but cow / buff could not be set for ${failed} of ${withCow.length} farmers. Open them in Farmer Master and set it.`,
+        "server",
+      );
+    return message;
+  }
   clearRequestMemo();
+  invalidateFarmerNames();
   return message;
 }
 
@@ -546,5 +598,6 @@ export async function deleteFarmer(
     "DELETE",
   );
   clearRequestMemo();
+  invalidateFarmerNames(vlccid);
   return message;
 }

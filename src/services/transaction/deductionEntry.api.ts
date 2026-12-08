@@ -1,12 +1,12 @@
 import { dpuGet, dpuSaveAttempts, type SaveAttempt } from "../http/dpu";
 import { DPU } from "../http/dpuEndpoints";
 import { clearRequestMemo } from "../http/client";
-import { decryptXorPayload, encryptXorPayload } from "../../lib/crypto";
+import { decryptXorPayload, encryptXorPayload } from "../../lib/portal/crypto";
 import { payloadLayouts, replyMessage } from "../http/dpuHelpers";
 import { ApiError } from "../http/errors";
 import { isObj, norm, pickLike, type Obj } from "../utils/loose";
 import { getSession } from "../session";
-import { GLOBALS } from "../../lib/global";
+import { GLOBALS } from "../../lib/portal/global";
 
 export const HEAD_PATH = DPU.getBillHead;
 export const LIST_PATH = DPU.billDeductionDetailsMA;
@@ -52,7 +52,17 @@ export interface RowCalc {
   error: string | null;
 }
 
-export function calcRow(row: DeductionRow, deduction: number): RowCalc {
+/**
+ * `allowOverRemaining` is the "Is 0" tick on the screen: both the remaining-amount check and the bill-amount check are skipped,
+ * so a deduction can be taken even when Rem Ded Amount is 0 or when it is more than the bill amount. Payable is reduced by the
+ * typed amount (it can go minus). Like the old SmartX, Rem Ded Amount is then 0 on the screen and is sent as 0 in the save.
+ * Only the "cannot be negative" check always stays.
+ */
+export function calcRow(
+  row: DeductionRow,
+  deduction: number,
+  allowOverRemaining = false,
+): RowCalc {
   const d = money(deduction);
   if (!(d >= 0))
     return {
@@ -60,13 +70,13 @@ export function calcRow(row: DeductionRow, deduction: number): RowCalc {
       remaining: money(row.original),
       error: "Deduction cannot be negative.",
     };
-  if (d > money(row.original))
+  if (!allowOverRemaining && d > money(row.original))
     return {
       payable: money(row.billAmount),
       remaining: money(row.original),
       error: `Deduction is more than the remaining amount (${two(row.original)}).`,
     };
-  if (d > money(row.billAmount))
+  if (!allowOverRemaining && d > money(row.billAmount))
     return {
       payable: money(row.billAmount),
       remaining: money(row.original),
@@ -74,7 +84,7 @@ export function calcRow(row: DeductionRow, deduction: number): RowCalc {
     };
   return {
     payable: money(row.billAmount - d),
-    remaining: money(row.original - d),
+    remaining: allowOverRemaining ? 0 : money(row.original - d),
     error: null,
   };
 }
@@ -92,10 +102,7 @@ const WRAP_KEYS = [
   "list",
 ];
 
-/**
- * The list inside a reply. dpu.ts already opens { data: "<encrypted>" }; the old portal's { Success, Message: "<encrypted>" }
- * shape is opened here too (XOR + base64 with VITE_ENCRYPTION_KEY), and JSON that arrives as text is parsed.
- */
+
 function listOf(reply: unknown): Obj[] {
   let v = reply;
   for (let i = 0; i < 5; i++) {
@@ -311,21 +318,31 @@ export interface SaveInput {
   to: string;
   /** every listed farmer with the deduction typed for him */
   rows: Array<{ row: DeductionRow; deduction: number }>;
+
+  allowOverRemaining?: boolean;
 }
 
 export function saveLayouts(
   s: SaveInput,
   path: string = SAVE_PATH,
 ): SaveAttempt[] {
+  const isZeroFlag = s.allowOverRemaining ? 1 : 0;
   const details = (numeric: boolean) =>
     s.rows.map(({ row, deduction }) => {
-      const calc = calcRow(row, deduction);
+      const calc = calcRow(row, deduction, s.allowOverRemaining);
       return {
         Farmerid: numeric ? toNum(row.farmerId) : row.farmerId,
         FarmerName: row.farmerName,
         deductionamount: numeric ? money(deduction) : String(money(deduction)),
-        remainingamount: numeric ? calc.remaining : two(calc.remaining),
+        
+        remainingamount: numeric
+          ? calc.remaining
+          : s.allowOverRemaining
+            ? "0"
+            : two(calc.remaining),
         billamount: numeric ? money(row.billAmount) : two(row.billAmount),
+        
+        iszero: numeric ? isZeroFlag : String(isZeroFlag),
       };
     });
 
@@ -386,11 +403,12 @@ export function saveLayouts(
 
 export async function saveDeductions(s: SaveInput): Promise<string> {
   const bad = s.rows.find(
-    ({ row, deduction }) => calcRow(row, deduction).error,
+    ({ row, deduction }) =>
+      calcRow(row, deduction, s.allowOverRemaining).error,
   );
   if (bad)
     throw new ApiError(
-      `Farmer ${bad.row.farmerId}: ${calcRow(bad.row, bad.deduction).error}`,
+      `Farmer ${bad.row.farmerId}: ${calcRow(bad.row, bad.deduction, s.allowOverRemaining).error}`,
       "config",
     );
   if (!s.rows.length) throw new ApiError("There is nothing to save.", "config");

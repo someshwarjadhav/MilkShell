@@ -6,7 +6,7 @@ import {
 } from "../http/dpu";
 import { DPU } from "../http/dpuEndpoints";
 import { clearRequestMemo } from "../http/client";
-import { encryptXorPayload } from "../../lib/crypto";
+import { encryptXorPayload } from "../../lib/portal/crypto";
 import { isNoRecord, unwrapObj } from "../http/dpuHelpers";
 import { ApiError } from "../http/errors";
 import { isObj, norm } from "../utils/loose";

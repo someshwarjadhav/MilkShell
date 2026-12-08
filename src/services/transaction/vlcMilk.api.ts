@@ -1,6 +1,6 @@
 import { clearRequestMemo, listOf } from "../http/client";
 import { dpuGet, dpuSaveAttempts, withNumbers } from "../http/dpu";
-import { encryptXorPayload } from "../../lib/crypto";
+import { encryptXorPayload } from "../../lib/portal/crypto";
 
 // DPU API: https://dpu.shivinfotech.co.in/api/Login/<endpoint>
 export const VLC_MILK_LIST_PATH = "/Login/VlcMilkCollection";

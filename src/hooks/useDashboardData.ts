@@ -1,10 +1,11 @@
 import { useMemo } from "react";
 import type { ShiftName } from "../lib/shift";
-import type { CentreRow, SupplierRow } from "../types/dairy";
+import type { CentreRow, SupplierRow } from "../types";
 import type { Summary } from "../data/dairy";
 import { useMilkFarmerEntries } from "./useMilkReportData";
 import { ALL_CENTRES } from "./useTrendData";
-import { shortDate, toISO } from "../lib/shared/format";
+import { shortDate, toISO } from "../lib/format";
+import { DASHBOARD_AVERAGE } from "../config/averageMode";
 
 export interface TodayCentre {
   id: string;
@@ -22,17 +23,25 @@ const plusDays = (iso: string, days: number) => {
 };
 const delta = (now: number, prev: number) =>
   prev ? ((now - prev) / prev) * 100 : 0;
+
 const weighted = (
-  rows: Array<{ litres: number; fat: number; snf: number }>,
+  rows: Array<{ litres: number; kg?: number; fat: number; snf: number }>,
   field: "fat" | "snf",
 ) => {
-  const l = rows.reduce((a, r) => a + r.litres, 0);
-  return l ? rows.reduce((a, r) => a + r.litres * r[field], 0) / l : 0;
+  if (DASHBOARD_AVERAGE === "simple")
+    return rows.length
+      ? rows.reduce((a, r) => a + r[field], 0) / rows.length
+      : 0;
+  const w = (r: { litres: number; kg?: number }) =>
+    DASHBOARD_AVERAGE === "weightedKg" && r.kg ? r.kg : r.litres;
+  const l = rows.reduce((a, r) => a + w(r), 0);
+  return l ? rows.reduce((a, r) => a + w(r) * r[field], 0) / l : 0;
 };
 const series = (
   rows: Array<{
     date: string;
     litres: number;
+    kg?: number;
     fat: number;
     snf: number;
     amount: number;
@@ -113,6 +122,7 @@ export function useDashboardData(
       rows.map((r) => ({
         date: r.date,
         litres: r.litres,
+        kg: r.kg,
         fat: r.fat,
         snf: r.snf,
         amount: r.amount,

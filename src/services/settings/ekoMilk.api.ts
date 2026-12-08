@@ -13,7 +13,7 @@ import {
   encryptPayload,
   encryptXorPayload,
   hasEncryptionKey,
-} from "../../lib/crypto";
+} from "../../lib/portal/crypto";
 
 const STATIC = STIPL_BASE;
 

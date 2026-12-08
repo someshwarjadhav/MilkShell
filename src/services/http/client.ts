@@ -4,7 +4,7 @@ import {
   REQUEST_TIMEOUT_MS,
 } from "../config";
 import { getSession } from "../session";
-import { decryptPayload, decryptXorPayload } from "../../lib/crypto";
+import { decryptPayload, decryptXorPayload } from "../../lib/portal/crypto";
 import { ApiError, EmptyReplyError } from "./errors";
 
 export type Priority = 0 | 1 | 2;

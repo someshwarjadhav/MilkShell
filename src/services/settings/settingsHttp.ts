@@ -2,7 +2,7 @@ import { clearRequestMemo } from "../http/client";
 import { dpuReadAttempts, dpuWrite, type SaveAttempt } from "../http/dpu";
 import { ApiError, EmptyReplyError } from "../http/errors";
 import { getSession } from "../session";
-import { encryptPayload, encryptXorPayload, hasEncryptionKey } from "../../lib/crypto";
+import { encryptPayload, encryptXorPayload, hasEncryptionKey } from "../../lib/portal/crypto";
 import { isObj } from "../utils/loose";
 
 const cap = (k: string) => k.charAt(0).toUpperCase() + k.slice(1);

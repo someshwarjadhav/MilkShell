@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { getSession } from "../services/session";
-import { GLOBALS } from "../lib/global";
+import { GLOBALS } from "../lib/portal/global";
 import {
   getMccRoute,
   getVillageDetails,

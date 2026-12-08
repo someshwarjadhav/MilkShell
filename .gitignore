@@ -1,14 +1,6 @@
 node_modules/
-
-# Build files
 dist/
 build/
-.next/
 coverage/
-
-# OS files
 .DS_Store
-
-# Local secrets (encryption key etc.)
-.env.local
 .env.*.local

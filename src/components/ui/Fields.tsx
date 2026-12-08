@@ -1,98 +1,162 @@
-import type * as React from 'react';
-import { Children, Fragment, isValidElement } from 'react';
-import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
-import { cn } from '../../lib/cn';
-import { Dropdown, type DropdownOption } from './Dropdown';
+import type * as React from "react";
+import { forwardRef, useId } from "react";
+import { Dropdown } from "./Dropdown";
+import { cn } from "../../lib/cn";
+import type { Option } from "../../data/masters";
 
-const base =
-  'h-11 w-full rounded-xl border border-line bg-panel px-3.5 text-base text-ink outline-none placeholder:text-mute/70 transition hover:border-brand/50 focus:border-brand focus:ring-4 focus:ring-brand/15 disabled:cursor-not-allowed disabled:bg-soft/60 disabled:opacity-70 sm:text-sm';
+interface FieldProps {
+  label: string;
+  htmlFor?: string;
+  hint?: string;
+  error?: string;
+  className?: string;
+  children: React.ReactNode;
+}
 
-export const Field: React.FC<{ label: string; hint?: string; children: ReactNode; className?: string }> = ({ label, hint, children, className }) => {
-  return (
-    <label className={cn('block min-w-0', className)}>
-      <span className="mb-1.5 block text-sm font-semibold">{label}</span>
-      {children}
-      {hint && <span className="mt-1 block text-xs text-mute">{hint}</span>}
+export const Field: React.FC<FieldProps> = ({
+  label,
+  htmlFor,
+  hint,
+  error,
+  className,
+  children,
+}) => (
+  <div className={cn("block min-w-0", className)}>
+    <label htmlFor={htmlFor} className="mb-1.5 block text-sm font-semibold">
+      {label}
     </label>
-  );
-};
+    {children}
+    {error ? (
+      <p role="alert" className="mt-1.5 text-xs font-semibold text-danger">
+        {error}
+      </p>
+    ) : (
+      hint && <p className="mt-1.5 text-xs text-mute">{hint}</p>
+    )}
+  </div>
+);
 
-export const Input: React.FC<InputHTMLAttributes<HTMLInputElement> & { icon?: ReactNode }> = ({ className, icon, ...rest }) => {
-  if (!icon) return <input {...rest} className={cn(base, className)} />;
-  return (
-    <div className="relative">
-      <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mute">{icon}</span>
-      <input {...rest} className={cn(base, 'pl-9', className)} />
-    </div>
-  );
-};
+interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
+  icon?: React.ReactNode;
+}
 
-const textOf = (n: ReactNode): string =>
-  Children.toArray(n)
-    .map((c) => (typeof c === 'string' || typeof c === 'number' ? String(c) : isValidElement(c) ? textOf((c.props as { children?: ReactNode }).children) : ''))
-    .join('');
+export const Input = forwardRef<HTMLInputElement, InputProps>(
+  ({ icon, className, id, ...rest }, ref) => {
+    const auto = useId();
+    const keepCase =
+      rest.autoCapitalize === "none" ||
+      /password|username|email/i.test(rest.autoComplete ?? "");
+    return (
+      <div className="relative">
+        {icon && (
+          <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mute">
+            {icon}
+          </span>
+        )}
+        <input
+          ref={ref}
+          id={id ?? auto}
+          className={cn(
+            "h-11 w-full rounded-xl border border-line bg-panel px-3.5 text-base text-ink outline-none transition placeholder:text-mute/70 hover:border-brand/50 focus:border-brand focus:ring-4 focus:ring-brand/15 disabled:cursor-not-allowed disabled:bg-soft/60 disabled:opacity-70 aria-[invalid=true]:border-danger aria-[invalid=true]:ring-danger/10 sm:text-sm",
 
-/** the <option> children of a <Select> (also inside fragments / optgroups / .map()) as a list for the Dropdown */
-function optionsOf(children: ReactNode, out: DropdownOption[] = []): DropdownOption[] {
-  Children.forEach(children, (c) => {
-    if (!isValidElement(c)) return;
-    const props = c.props as { value?: unknown; disabled?: boolean; children?: ReactNode };
-    if (c.type === 'option') {
-      const label = textOf(props.children);
-      out.push({ value: props.value !== undefined && props.value !== null ? String(props.value) : label, label, disabled: props.disabled });
-    } else if (c.type === Fragment || c.type === 'optgroup') {
-      optionsOf(props.children, out);
-    }
-  });
-  return out;
+            (!rest.type || rest.type === "text") && !keepCase
+              ? "capitalize"
+              : "",
+            icon ? "pl-10" : "",
+            className,
+          )}
+          {...rest}
+        />
+      </div>
+    );
+  },
+);
+Input.displayName = "Input";
+
+export const Textarea = forwardRef<
+  HTMLTextAreaElement,
+  React.TextareaHTMLAttributes<HTMLTextAreaElement>
+>(({ className, ...rest }, ref) => (
+  <textarea
+    ref={ref}
+    className={cn(
+      "min-h-28 w-full resize-y rounded-xl border border-line bg-panel px-3.5 py-3 text-base text-ink outline-none transition placeholder:text-mute/70 focus:border-brand focus:ring-4 focus:ring-brand/15 sm:text-sm",
+      className,
+    )}
+    {...rest}
+  />
+));
+Textarea.displayName = "Textarea";
+
+interface TextFieldProps extends InputProps {
+  label: string;
+  hint?: string;
+  error?: string;
+  wrapperClassName?: string;
+}
+
+export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(
+  ({ label, hint, error, wrapperClassName, className, id, ...rest }, ref) => {
+    const auto = useId();
+    const fieldId = id ?? auto;
+    return (
+      <Field
+        label={label}
+        htmlFor={fieldId}
+        hint={hint}
+        error={error}
+        className={wrapperClassName}
+      >
+        <Input
+          ref={ref}
+          id={fieldId}
+          aria-invalid={error ? true : undefined}
+          className={cn("h-11", className)}
+          {...rest}
+        />
+      </Field>
+    );
+  },
+);
+TextField.displayName = "TextField";
+
+interface SelectFieldProps {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: Option[];
+  error?: string;
+  hint?: string;
+  disabled?: boolean;
+  wrapperClassName?: string;
 }
 
 /**
- * Written exactly like the old native select (<Select value onChange={(e) => ... e.target.value}><option .../></Select>),
- * so no page had to change - it is drawn with the shared Dropdown (rounded list, tick, scroll bar, search for long lists).
+ * Same props and same behaviour as the old native <select> (value / onChange(value) / options / disabled / error / hint),
+ * drawn with the shared Dropdown (rounded list, tick, code tag, scroll bar, search when the list is long).
  */
-export const Select: React.FC<SelectHTMLAttributes<HTMLSelectElement>> = ({ className, children, value, onChange, disabled, id, name, required, autoFocus, onBlur, onFocus, ...rest }) => {
-  const v = value === undefined || value === null ? '' : String(Array.isArray(value) ? (value[0] ?? '') : value);
+export const SelectField: React.FC<SelectFieldProps> = ({
+  label,
+  value,
+  onChange,
+  options,
+  error,
+  hint,
+  disabled,
+  wrapperClassName,
+}) => {
+  const id = useId();
   return (
-    <div className="relative">
+    <Field label={label} htmlFor={id} hint={hint} error={error} className={wrapperClassName}>
       <Dropdown
         id={id}
-        name={name}
-        value={v}
-        options={optionsOf(children)}
+        value={value}
+        onChange={onChange}
+        options={options}
         disabled={disabled}
-        required={required}
-        autoFocus={autoFocus}
-        aria-label={rest['aria-label']}
-        onBlur={onBlur as never}
-        onFocus={onFocus as never}
-        invalid={rest['aria-invalid'] === true || rest['aria-invalid'] === 'true'}
-        onChange={(next) =>
-          onChange?.({ target: { value: next, name: name ?? '' }, currentTarget: { value: next, name: name ?? '' } } as unknown as React.ChangeEvent<HTMLSelectElement>)
-        }
-        className={cn(base, 'pr-9', className)}
+        invalid={Boolean(error)}
+        className="h-11 w-full rounded-xl border border-line bg-panel pl-3.5 pr-10 text-base text-ink outline-none transition hover:border-brand/50 focus:border-brand focus:ring-4 focus:ring-brand/15 disabled:opacity-60 sm:text-sm"
       />
-    </div>
+    </Field>
   );
 };
-
-export function Segmented<T extends string>({ value, onChange, options, className }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; className?: string }) {
-  return (
-    <div className={cn('inline-flex rounded-xl border border-line bg-soft/70 p-1', className)} role="tablist">
-      {options.map((o) => (
-        <button
-          key={o.value}
-          role="tab"
-          aria-selected={value === o.value}
-          onClick={() => onChange(o.value)}
-          className={cn(
-            'h-8 rounded-lg px-3 text-sm font-semibold transition',
-            value === o.value ? 'bg-panel text-brand shadow-card' : 'text-mute hover:text-ink',
-          )}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}

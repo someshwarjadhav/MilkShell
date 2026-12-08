@@ -66,10 +66,16 @@ export function useSelectedMcc(): string {
   return options.some((o) => o.id === picked) ? picked : options[0]?.id ?? '';
 }
 
-export function useCentreOptions(): CentreOption[] {
+/**
+ * Centres for a dropdown. By default only the centres of the selected MCC (id prefix, e.g. 707 / 716) are returned,
+ * because report pages have an MCC dropdown. Pass `allMccs = true` on a screen that has no MCC dropdown (the Dashboard),
+ * otherwise every centre of the other MCC prefixes is silently hidden.
+ */
+export function useCentreOptions(allMccs = false): CentreOption[] {
   const centers = useCenters();
   const mcc = useSelectedMcc();
   const all = allCentres(centers);
+  if (allMccs) return all;
   const own = all.filter((c) => c.id.startsWith(mcc));
   return own.length ? own : all;
 }

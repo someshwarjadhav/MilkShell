@@ -12,7 +12,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error('[SmartX] render error', error, info.componentStack);
+    console.error('[MilkShell] render error', error, info.componentStack);
   }
 
   render(): ReactNode {

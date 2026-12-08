@@ -3,10 +3,10 @@ import { getSession } from "../session";
 import { ApiError } from "../http/errors";
 import { gatewayText, parseGatewayText } from "../http/client";
 import { dpuSaveAttempts } from "../http/dpu";
-import { encryptXorPayload } from "../../lib/crypto";
+import { encryptXorPayload } from "../../lib/portal/crypto";
 import { DPU } from "../http/dpuEndpoints";
-import { getMenu } from "../menu/menu.api";
-import { asFlag } from "../report/report.api";
+import { getMenu } from "../menu/menu.api.ts";
+import { asFlag } from "../report/report.api.ts";
 import {
   isObj,
   norm,
