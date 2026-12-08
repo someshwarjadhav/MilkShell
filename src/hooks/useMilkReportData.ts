@@ -1,9 +1,23 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { CollectionEntry, Shift } from "../data/farmerCollection";
 import type { MilkKind } from "../types";
 import { getSession } from "../services/session";
 import { useQuery, type QueryState } from "./useQuery";
 import { fetchFarmerCollection } from "../services/farmer/farmer.api.ts";
+import {
+  fetchAllFarmerCollectionRows,
+  fetchFarmerCollectionPage,
+  type FarmerSummary,
+  type PagedParams,
+} from "../services/farmer/farmerCollectionPaged.api";
+import { isCancelled } from "../services/http/errors";
 import { fetchVlccCollection } from "../services/vlcc/vlcc.api.ts";
 import { mapFarmers } from "../services/mappers/farmer.mapper.ts";
 import { mapVlcc } from "../services/mappers/vlcc.mapper.ts";
@@ -241,7 +255,66 @@ const rowOrder = (r: CollectionEntry): string => {
   return `${r.date}|${r.shift === "Morning" ? 0 : 1}|${KIND_RANK[r.kind] ?? 3}|${id}|${time24(r.time)}`;
 };
 
-/* ---- farmer names: the Farmer Master is the source of truth (see services/farmer/farmerNames.ts) ---- */
+function entriesOf(
+  raw: RawFarmerRow[],
+  names: Map<string, string>,
+  plantOf: Map<string, string>,
+  mccId: string | undefined,
+): CollectionEntry[] {
+  const used = new Map<string, number>();
+
+  const titled = new Map<string, string>();
+  const title = (v: string): string => {
+    let t = titled.get(v);
+    if (t === undefined) {
+      t = titleCase(v);
+      titled.set(v, t);
+    }
+    return t;
+  };
+  const list = mapFarmers(raw).map((r): CollectionEntry => {
+    // the name in Farmer Master wins over the name stored in the collection row (it is the latest one)
+    const real = masterNameOf(r.vlccid, r.farmerId);
+    if (real && real !== r.rawName)
+      r = { ...r, farmerName: real, rawName: real };
+    const date = toISO(r.date);
+    const shift = smartShift(r.shift);
+    const kind = smartKind(r.milk);
+
+    const base = `${r.vlccid}|${r.farmerId}|${date}|${shift}|${kind}|${r.sampleNo}|${r.time}|${r.liter}|${r.amount}`;
+    const n = used.get(base) ?? 0;
+    used.set(base, n + 1);
+    return {
+      id: n ? `${base}#${n}` : base,
+      stationId: r.vlccid,
+      plant: plantOf.get(r.vlccid) || r.vlccid.slice(0, 3) || mccId || "",
+      date,
+      time: r.time || "",
+      shift,
+      farmerId: r.farmerId,
+      farmer: title(r.farmerName),
+      farmerRaw: r.rawName,
+      centre: title(names.get(r.vlccid) || r.village || r.vlccid),
+      centreRaw: names.get(r.vlccid) || r.village || r.vlccid,
+      kind,
+      litres: r.liter,
+      fat: r.fat,
+      snf: r.snf,
+      rate: r.rate,
+      amount: r.amount,
+      sampleNo: r.sampleNo,
+      kg: r.kg,
+      clr: r.clr,
+      water: r.water,
+      village: r.village,
+      stationCode: r.stationCode || undefined,
+      branchId: r.branchId || undefined,
+    };
+  });
+  const keyed = list.map((r) => [rowOrder(r), r] as const);
+  keyed.sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0));
+  return keyed.map((x) => x[1]);
+}
 
 function useRawFarmerRows(
   filter: LiveFilter,
@@ -305,60 +378,7 @@ function useRawFarmerRows(
   }, [q.rows]);
   const rows = useMemo(() => {
     void namesTick;
-    const used = new Map<string, number>();
-    // the same farmer / centre names repeat on every day and shift: format each distinct name only once
-    const titled = new Map<string, string>();
-    const title = (v: string): string => {
-      let t = titled.get(v);
-      if (t === undefined) {
-        t = titleCase(v);
-        titled.set(v, t);
-      }
-      return t;
-    };
-    const list = mapFarmers(q.rows).map((r): CollectionEntry => {
-      // the name in Farmer Master wins over the name stored in the collection row (it is the latest one)
-      const real = masterNameOf(r.vlccid, r.farmerId);
-      if (real && real !== r.rawName)
-        r = { ...r, farmerName: real, rawName: real };
-      const date = toISO(r.date);
-      const shift = smartShift(r.shift);
-      const kind = smartKind(r.milk);
-
-      const base = `${r.vlccid}|${r.farmerId}|${date}|${shift}|${kind}|${r.sampleNo}|${r.time}|${r.liter}|${r.amount}`;
-      const n = used.get(base) ?? 0;
-      used.set(base, n + 1);
-      return {
-        id: n ? `${base}#${n}` : base,
-        stationId: r.vlccid,
-        plant:
-          plantOf.get(r.vlccid) || r.vlccid.slice(0, 3) || session?.mccId || "",
-        date,
-        time: r.time || "",
-        shift,
-        farmerId: r.farmerId,
-        farmer: title(r.farmerName),
-        farmerRaw: r.rawName,
-        centre: title(names.get(r.vlccid) || r.village || r.vlccid),
-        centreRaw: names.get(r.vlccid) || r.village || r.vlccid,
-        kind,
-        litres: r.liter,
-        fat: r.fat,
-        snf: r.snf,
-        rate: r.rate,
-        amount: r.amount,
-        sampleNo: r.sampleNo,
-        kg: r.kg,
-        clr: r.clr,
-        water: r.water,
-        village: r.village,
-        stationCode: r.stationCode || undefined,
-        branchId: r.branchId || undefined,
-      };
-    });
-    const keyed = list.map((r) => [rowOrder(r), r] as const);
-    keyed.sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0));
-    return keyed.map((x) => x[1]);
+    return entriesOf(q.rows, names, plantOf, session?.mccId);
   }, [q.rows, names, plantOf, session?.mccId, namesTick]);
   return { q, rows };
 }
@@ -409,6 +429,261 @@ export function useMilkFarmerEntries(
     updatedAt: q.updatedAt,
     failed: enabled ? q.failed : 0,
     total: q.total,
+  };
+}
+
+export interface FarmerPageFilter {
+  from: string;
+  to: string;
+  shift: Shift | "both";
+  milk: MilkKind | "both";
+
+  mccId: string;
+  stationIds: string[];
+}
+
+export interface FarmerPageState {
+  rows: CollectionEntry[];
+
+  total: number;
+
+  summary: FarmerSummary | null;
+
+  loading: boolean;
+  fetching: boolean;
+  error: string | null;
+  retry: () => void;
+
+  loadAll: (
+    onProgress?: (done: number, total: number) => void,
+  ) => Promise<CollectionEntry[]>;
+}
+
+const BACKGROUND_MAX = 20000;
+
+const pagedParams = (f: FarmerPageFilter): PagedParams => ({
+  from: f.from,
+  to: f.to,
+  shift: apiShift(f.shift),
+  milk: apiMilk(f.milk) === "ALL" ? "Z" : apiMilk(f.milk),
+  mccId: f.mccId && f.mccId !== "all" ? f.mccId : "",
+  stationIds: f.stationIds,
+});
+
+const weightedOf = (
+  rows: CollectionEntry[],
+  pick: (r: CollectionEntry) => number,
+  litres: number,
+): number =>
+  litres > 0 ? rows.reduce((a, r) => a + pick(r) * r.litres, 0) / litres : 0;
+
+export function useMilkFarmerPage(
+  filter: FarmerPageFilter,
+  page: number,
+  size: number,
+  runId: number,
+  enabled: boolean,
+): FarmerPageState {
+  const session = getSession();
+  const centers = useReportCenters();
+  const names = useMemo(
+    () => new Map(centers.map((c) => [c.id, c.name || c.label || c.id])),
+    [centers],
+  );
+  const plantOf = useMemo(
+    () => new Map(centers.map((c) => [c.id, plantKeyOf(c)])),
+    [centers],
+  );
+  const namesTick = useSyncExternalStore(
+    subscribeFarmerNames,
+    farmerNamesVersion,
+    farmerNamesVersion,
+  );
+
+  const params = useMemo(
+    () => pagedParams(filter),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      filter.from,
+      filter.to,
+      filter.shift,
+      filter.milk,
+      filter.mccId,
+      filter.stationIds.join(","),
+    ],
+  );
+  const baseKey = `${runId}|${params.from}|${params.to}|${params.shift}|${params.milk}|${params.mccId}|${params.stationIds.join(",")}`;
+
+  const [tick, setTick] = useState(0);
+  const [raw, setRaw] = useState<RawFarmerRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [fullTick, setFullTick] = useState(0);
+  const [fetching, setFetching] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [shownKey, setShownKey] = useState("");
+
+  const pages = useRef(
+    new Map<string, { rows: RawFarmerRow[]; total: number }>(),
+  );
+  const full = useRef<{ key: string; rows: RawFarmerRow[] } | null>(null);
+  const lastBase = useRef("");
+
+  const pageKey = `${baseKey}|${page}|${size}`;
+
+  useEffect(() => {
+    if (!enabled || !params.stationIds.length) {
+      setRaw([]);
+      setTotal(0);
+      setFetching(false);
+      setError(null);
+      setShownKey("");
+      return;
+    }
+    const newRun = lastBase.current !== baseKey;
+    if (newRun) {
+      lastBase.current = baseKey;
+      pages.current.clear();
+      full.current = null;
+    }
+
+    // 1) the server sent everything earlier: page it here
+    if (full.current && full.current.key === baseKey) {
+      const all = full.current.rows;
+      setRaw(all.slice((page - 1) * size, page * size));
+      setTotal(all.length);
+      setShownKey(pageKey);
+      setFetching(false);
+      setError(null);
+      return;
+    }
+    // 2) this page was opened before
+    const kept = pages.current.get(pageKey);
+    if (kept) {
+      setRaw(kept.rows);
+      setTotal(kept.total);
+      setShownKey(pageKey);
+      setFetching(false);
+      setError(null);
+      return;
+    }
+    // 3) ask the server
+    const ctl = new AbortController();
+    setFetching(true);
+    setError(null);
+    void (async () => {
+      try {
+        const got = await fetchFarmerCollectionPage(
+          params,
+          page,
+          size,
+          ctl.signal,
+        );
+        if (ctl.signal.aborted) return;
+        if (got.total === null && got.rows.length > size) {
+          full.current = { key: baseKey, rows: got.rows };
+          setRaw(got.rows.slice((page - 1) * size, page * size));
+          setTotal(got.rows.length);
+        } else {
+          const t = got.total ?? (page - 1) * size + got.rows.length;
+          pages.current.set(pageKey, { rows: got.rows, total: t });
+          setRaw(got.rows);
+          setTotal(t);
+        }
+        setShownKey(pageKey);
+      } catch (e) {
+        if (isCancelled(e) || ctl.signal.aborted) return;
+        setError(e instanceof Error ? e.message : "Could not load the data.");
+      } finally {
+        if (!ctl.signal.aborted) setFetching(false);
+      }
+    })();
+    return () => ctl.abort();
+  }, [enabled, baseKey, pageKey, page, size, params, tick]);
+
+  const bg = useRef<{ key: string; ctl: AbortController } | null>(null);
+  useEffect(() => {
+    if (!enabled) {
+      bg.current?.ctl.abort();
+      bg.current = null;
+      return;
+    }
+    if (shownKey !== pageKey || total === 0) return;
+    if (full.current?.key === baseKey || bg.current?.key === baseKey) return;
+    if (total <= size || total > BACKGROUND_MAX) return;
+    bg.current?.ctl.abort();
+    const ctl = new AbortController();
+    bg.current = { key: baseKey, ctl };
+    void fetchAllFarmerCollectionRows(params, undefined, ctl.signal, 5000, 1)
+      .then((all) => {
+        if (ctl.signal.aborted || all.length < total) return;
+        full.current = { key: baseKey, rows: all };
+        setFullTick((n) => n + 1);
+      })
+      .catch(() => {});
+  }, [enabled, shownKey, pageKey, total, size, baseKey, params]);
+  useEffect(
+    () => () => {
+      bg.current?.ctl.abort();
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const vlccs = new Set<string>();
+    for (const r of raw) {
+      const v = String(r.vlccid ?? "").trim();
+      if (v) vlccs.add(v);
+    }
+    if (vlccs.size) void ensureMasterNames([...vlccs]);
+  }, [raw]);
+
+  const rows = useMemo(() => {
+    void namesTick;
+    return entriesOf(raw, names, plantOf, session?.mccId);
+  }, [raw, names, plantOf, session?.mccId, namesTick]);
+
+  const cards = useMemo<FarmerSummary | null>(() => {
+    if (!full.current || full.current.key !== baseKey) return null;
+    const all = entriesOf(full.current.rows, names, plantOf, session?.mccId);
+    const litres = all.reduce((a, r) => a + r.litres, 0);
+    return {
+      litres,
+      fat: weightedOf(all, (r) => r.fat, litres),
+      snf: weightedOf(all, (r) => r.snf, litres),
+      farmers: new Set(all.map((r) => `${r.stationId}:${r.farmerId}`)).size,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baseKey, names, plantOf, session?.mccId, shownKey, fullTick]);
+
+  const loadAll = useCallback(
+    async (onProgress?: (done: number, total: number) => void) => {
+      const cached = full.current;
+      const list =
+        cached && cached.key === baseKey
+          ? cached.rows
+          : await fetchAllFarmerCollectionRows(params, onProgress);
+      return entriesOf(list, names, plantOf, session?.mccId);
+    },
+    [baseKey, params, names, plantOf, session?.mccId],
+  );
+
+  const ready = enabled && shownKey === pageKey;
+  return {
+    rows: ready || rows.length ? rows : NO_ROWS,
+    total: enabled ? total : 0,
+    summary: cards,
+    loading: enabled && fetching && !ready,
+    fetching: enabled && fetching,
+    error,
+    retry: () => {
+      pages.current.clear();
+      full.current = null;
+      bg.current?.ctl.abort();
+      bg.current = null;
+      lastBase.current = "";
+      setTick((n) => n + 1);
+    },
+    loadAll,
   };
 }
 

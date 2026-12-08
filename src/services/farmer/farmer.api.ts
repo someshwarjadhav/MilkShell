@@ -5,7 +5,7 @@ import {
   parseGatewayText,
   type Priority,
 } from "../http/client";
-import {  dpuPostJson, dpuUrl, openDpuReply } from "../http/dpu";
+import { dpuPostJson, dpuUrl, openDpuReply } from "../http/dpu";
 import { DPU } from "../http/dpuEndpoints";
 import {
   dpuCollectionWaves,
@@ -96,7 +96,7 @@ function aliasPlanFor(keys: string[]): Array<[string, string[]]> {
   return plan;
 }
 
-function toRawFarmer(
+export function toRawFarmer(
   r: RawLoose,
   vlccid: string,
   milk: string,

@@ -14,6 +14,7 @@ import {
 import type { CollectionEntry } from "../../data/farmerCollection";
 import {
   useMilkFarmerEntries,
+  useMilkFarmerPage,
   useMilkCenterOptions,
   useReportScope,
   centreIdsFor,
@@ -21,6 +22,9 @@ import {
   apiShift,
 } from "../../hooks/useMilkReportData";
 import { useWarmCentres } from "../../hooks/useWarmCentres";
+import { refreshQueriesLike } from "../../hooks/useQuery";
+import { clearRequestMemo } from "../../services/http/client";
+import { clearDayRange } from "../../services/http/chunkCache";
 import { ExportBar, type ExportAction } from "../../components/ui/ExportBar";
 import { reportActions } from "../../components/ui/reportActions";
 import { PartialNotice } from "../../components/ui/PartialNotice";
@@ -36,7 +40,7 @@ import { TableToolbar } from "../../components/ui/TableToolbar";
 import { TableSearch } from "../../components/ui/TableSearch";
 import { filterRows } from "../../lib/tableSearch";
 import { Toast } from "../../components/ui/Toast";
-import { usePagination } from "../../hooks/usePagination";
+import { DEFAULT_PAGE_SIZE, usePagination } from "../../hooks/usePagination";
 import { useReportColumns } from "../../hooks/useSessionData";
 import { useToast } from "../../hooks/useToast";
 import { cn } from "../../lib/cn";
@@ -660,6 +664,12 @@ const FarmerCollection: React.FC = () => {
   const [draft, setDraft] = useState<CollectionFilters>(defaults);
   const [applied, setApplied] = useState<CollectionFilters>(defaults);
   const [submitted, setSubmitted] = useState(false);
+  // The Bansi sheet needs every row at once, so only Bansi users load all rows. Everyone else gets ONE PAGE at a time.
+  const bansiUser = isBansiUser();
+  const pagedMode = !bansiUser;
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [runId, setRunId] = useState(0);
   const scope = useReportScope(centres, draft.plant, draft.centre, true);
   const allCentres = applied.centre === "all";
   const askIds = useMemo(
@@ -675,10 +685,31 @@ const FarmerCollection: React.FC = () => {
       vlccId: applied.centre || "all",
       vlccIds: allCentres ? askIds : undefined,
     },
-    submitted && !!applied.centre,
+    submitted && !!applied.centre && !pagedMode,
+  );
+
+  const mccIdForApi = useMemo(() => {
+    if (applied.plant && /^\d+$/.test(applied.plant)) return applied.plant;
+    const plants = new Set(askIds.map((id) => id.slice(0, 3)).filter(Boolean));
+    return plants.size === 1 ? ([...plants][0] ?? "") : "";
+  }, [applied.plant, askIds]);
+  const paged = useMilkFarmerPage(
+    {
+      from: applied.from,
+      to: applied.to,
+      shift: applied.shift,
+      milk: applied.kind,
+      mccId: mccIdForApi,
+      stationIds: askIds,
+    },
+    page,
+    pageSize,
+    runId,
+    pagedMode && submitted && !!applied.centre,
   );
   useWarmCentres({
     ready:
+      !pagedMode &&
       submitted &&
       !!applied.centre &&
       !allCentres &&
@@ -698,8 +729,10 @@ const FarmerCollection: React.FC = () => {
   const [needle, setNeedle] = useState("");
 
   const toast = useToast();
-  const fetching = live.fetching;
-  const loading = live.loading;
+  const fetching = pagedMode ? paged.fetching : live.fetching;
+  const loading = pagedMode ? paged.loading : live.loading;
+  const loadError = pagedMode ? paged.error : live.error;
+  const retryLoad = pagedMode ? paged.retry : live.retry;
 
   const access = useReportColumns("farmercollection");
   const columns = useMemo(
@@ -720,19 +753,20 @@ const FarmerCollection: React.FC = () => {
   );
   const allRows = useMemo(
     () =>
-      live.rows
+      (pagedMode ? paged.rows : live.rows)
         .filter(
           (r) =>
-            (!applied.plant ||
+            pagedMode || // the server already filtered this page
+            ((!applied.plant ||
               applied.plant === "all" ||
               plantIds.has(r.stationId)) &&
-            (!applied.centre ||
-              applied.centre === "all" ||
-              r.stationId === applied.centre) &&
-            (applied.kind === "both" || r.kind === applied.kind) &&
-            (applied.shift === "both" || r.shift === applied.shift) &&
-            r.date >= applied.from &&
-            r.date <= applied.to,
+              (!applied.centre ||
+                applied.centre === "all" ||
+                r.stationId === applied.centre) &&
+              (applied.kind === "both" || r.kind === applied.kind) &&
+              (applied.shift === "both" || r.shift === applied.shift) &&
+              r.date >= applied.from &&
+              r.date <= applied.to),
         )
         .map((r) => {
           const code = centreCodes.get(r.stationId) || r.stationCode || "";
@@ -740,7 +774,7 @@ const FarmerCollection: React.FC = () => {
             ? { ...r, stationCode: code }
             : r;
         }),
-    [live.rows, applied, plantIds, centreCodes],
+    [pagedMode, paged.rows, live.rows, applied, plantIds, centreCodes],
   );
   const rows = useMemo(
     () =>
@@ -748,7 +782,6 @@ const FarmerCollection: React.FC = () => {
     [allRows, needle],
   );
 
-  const bansiUser = isBansiUser();
   const centreNames = useMemo(
     () => new Map(centres.map((c) => [c.id, titleCase(c.name || c.id)])),
     [centres],
@@ -768,9 +801,23 @@ const FarmerCollection: React.FC = () => {
   );
   const rowsPager = usePagination(rows);
   const linesPager = usePagination(bansiSheet?.lines ?? []);
-  const pager = bansiSheet ? linesPager : rowsPager;
+  const oldPager = bansiSheet ? linesPager : rowsPager;
+  const pager = pagedMode
+    ? {
+        page,
+        pageSize,
+        total: paged.total,
+        from: paged.total === 0 ? 0 : (page - 1) * pageSize + 1,
+        to: (page - 1) * pageSize + paged.rows.length,
+        goTo: (n: number) => setPage(Math.max(1, n)),
+        setPageSize: (n: number) => {
+          setPageSize(n);
+          setPage(1);
+        },
+      }
+    : oldPager;
 
-  const totals = useMemo(() => {
+  const pageTotals = useMemo(() => {
     const litres = rows.reduce((a, r) => a + r.litres, 0);
     return {
       litres,
@@ -780,6 +827,12 @@ const FarmerCollection: React.FC = () => {
       amount: rows.reduce((a, r) => a + r.amount, 0),
     };
   }, [rows]);
+
+  const wholeRange = !pagedMode || !!paged.summary;
+  const totals =
+    pagedMode && paged.summary
+      ? { ...pageTotals, ...paged.summary }
+      : pageTotals;
 
   const submit = () => {
     const rangeError =
@@ -798,14 +851,19 @@ const FarmerCollection: React.FC = () => {
     const unchanged =
       submitted && JSON.stringify(applied) === JSON.stringify(next);
 
-    if (unchanged) {
-      if (live.error || live.failed > 0) live.retry();
-    } else {
+    clearRequestMemo();
+    clearDayRange(next.from, next.to);
+    refreshQueriesLike("smartx-designed-farmer-report:");
+
+    if (!unchanged) {
       setApplied(next);
       setSubmitted(true);
       rowsPager.reset();
       linesPager.reset();
     }
+
+    setPage(1);
+    setRunId((n) => n + 1);
 
     window.setTimeout(
       () =>
@@ -826,7 +884,7 @@ const FarmerCollection: React.FC = () => {
       ? "All"
       : (centres.find((c) => c.id === applied.centre)?.label ?? "");
 
-  const buildTable = (): ExportTable => {
+  const buildTable = (list: CollectionEntry[]): ExportTable => {
     const cols = columns
       .map((c) => EXPORT_COLS.find((e) => e.key === c.key))
       .filter((e): e is ExportCol => !!e);
@@ -847,32 +905,34 @@ const FarmerCollection: React.FC = () => {
               ? { total: { ratio: [ai, li] as [number, number] } }
               : {}),
       })),
-      rows: rows.map((r) => cols.map((c) => c.value(r))),
+      rows: list.map((r) => cols.map((c) => c.value(r))),
       totals: cols.map((c, i) =>
-        i === 0 ? "Total" : c.key === "name" ? `${rows.length} entries` : "",
+        i === 0 ? "Total" : c.key === "name" ? `${list.length} entries` : "",
       ),
     };
   };
 
   const fileScope =
     applied.centre === "all" || !applied.centre ? "All" : applied.centre;
-  const versionExcel = (): ExportTable =>
+  const versionExcel = (list: CollectionEntry[]): ExportTable =>
     excelLayout() === "athare"
-      ? sheetTable(OLD_ORDER, rows, "farmercollection", "num2", false, true)
+      ? sheetTable(OLD_ORDER, list, "farmercollection", "num2", false, true)
       : sheetTable(
           NEW_ORDER,
-          rows,
+          list,
           `${fileScope}-New-${applied.from}-${applied.to}`,
           "num2",
           true,
         );
-  const baseActions: ExportAction[] = reportActions({
-    build: buildTable,
-    count: rows.length,
-    unit: "entries",
-    toast: toast.show,
-    versionExcel,
-  });
+  const makeBase = (list: CollectionEntry[]): ExportAction[] =>
+    reportActions({
+      build: () => buildTable(list),
+      count: list.length,
+      unit: "entries",
+      toast: toast.show,
+      versionExcel: () => versionExcel(list),
+    });
+  const baseActions: ExportAction[] = makeBase(rows);
   const bansiExcelActions: ExportAction[] = baseActions.map((a) =>
     a.id === "excel" && bansiSheet
       ? {
@@ -920,6 +980,21 @@ const FarmerCollection: React.FC = () => {
       : a,
   );
 
+  const pagedActions: ExportAction[] = baseActions.map((a) => ({
+    ...a,
+    run: async () => {
+      try {
+        toast.show("Preparing all pages for export…", "ok");
+        const all = await paged.loadAll();
+        const act = makeBase(all).find((x) => x.id === a.id);
+        await act?.run();
+      } catch {
+        toast.show(MSG.exportFailed, "error");
+      }
+    },
+  }));
+  const shownActions = pagedMode ? pagedActions : actions;
+
   return (
     <div className="space-y-4 sm:space-y-5">
       <PageHeader
@@ -932,7 +1007,7 @@ const FarmerCollection: React.FC = () => {
           index={0}
           tone="brand"
           label="Total Liter"
-          note="Litres collected"
+          note={wholeRange ? "Litres collected" : "This page only"}
           icon={Milk}
           value={totals.litres}
           format={(n) => nf(n, 1)}
@@ -959,7 +1034,7 @@ const FarmerCollection: React.FC = () => {
           index={3}
           tone="danger"
           label="Total Farmer"
-          note="Pouring in this range"
+          note={wholeRange ? "Pouring in this range" : "This page only"}
           icon={Users}
           value={totals.farmers}
           format={(n) => nf(Math.round(n))}
@@ -978,21 +1053,21 @@ const FarmerCollection: React.FC = () => {
         loading={fetching}
       />
 
-      {live.error && (
+      {loadError && (
         <div
           role="alert"
           className="rounded-xl border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger"
         >
-          {live.error}{" "}
-          <button className="ml-2 underline" onClick={live.retry}>
+          {loadError}{" "}
+          <button className="ml-2 underline" onClick={retryLoad}>
             Retry
           </button>
         </div>
       )}
       <PartialNotice
-        failed={live.failed}
-        total={live.total}
-        onRetry={live.retry}
+        failed={pagedMode ? 0 : live.failed}
+        total={pagedMode ? 0 : live.total}
+        onRetry={retryLoad}
       />
 
       <div ref={resultsRef} className="scroll-mt-20">
@@ -1024,8 +1099,11 @@ const FarmerCollection: React.FC = () => {
                 }
                 actions={
                   <ExportBar
-                    actions={actions}
-                    disabled={fetching || rows.length === 0}
+                    actions={shownActions}
+                    disabled={
+                      fetching ||
+                      (pagedMode ? paged.total === 0 : rows.length === 0)
+                    }
                   />
                 }
               />
@@ -1033,8 +1111,8 @@ const FarmerCollection: React.FC = () => {
               {loading ? (
                 <ReportLoader
                   label="Loading farmer collection…"
-                  done={live.done}
-                  total={live.total}
+                  done={pagedMode ? 0 : live.done}
+                  total={pagedMode ? 0 : live.total}
                 />
               ) : rows.length === 0 ? (
                 <EmptyState
@@ -1055,13 +1133,13 @@ const FarmerCollection: React.FC = () => {
               ) : (
                 <DataTable
                   columns={columns}
-                  rows={rowsPager.visible}
+                  rows={pagedMode ? rows : rowsPager.visible}
                   rowKey={(r) => r.id}
                   ariaLabel="Farmer collection"
                 />
               )}
 
-              {!loading && rows.length > 0 && (
+              {!loading && (pagedMode ? paged.total > 0 : rows.length > 0) && (
                 <Pagination
                   page={pager.page}
                   pageSize={pager.pageSize}

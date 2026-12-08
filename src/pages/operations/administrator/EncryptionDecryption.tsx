@@ -69,6 +69,20 @@ const aesDecrypt = (packed: string, key: string): string | null => {
 };
 
 
+const prettyJson = (text: string): string => {
+  let value: unknown = text.trim();
+  try {
+    for (let i = 0; i < 3 && typeof value === 'string'; i++) {
+      const next: unknown = JSON.parse(value);
+      if (typeof next === 'string' && next === value) break;
+      value = next;
+    }
+  } catch {
+    return typeof value === 'string' && value !== text.trim() ? value : text;
+  }
+  return value !== null && typeof value === 'object' ? JSON.stringify(value, null, 2) : text;
+};
+
 const EncryptionDecryption: React.FC = () => {
   const [secretKey, setSecretKey] = useState('');
   const [text, setText] = useState('');
@@ -87,7 +101,7 @@ const EncryptionDecryption: React.FC = () => {
   const xorDec = () => {
     const plain = xorDecrypt(text, secretKey);
     if (plain === null) show('', 'XOR decrypt failed. Check that the key is correct and the text is XOR + base64.');
-    else show(plain);
+    else show(prettyJson(plain));
   };
 
   const aesEnc = () => {
@@ -101,7 +115,7 @@ const EncryptionDecryption: React.FC = () => {
     if (bad) return show('', bad);
     const plain = aesDecrypt(text, secretKey);
     if (plain === null) show('', 'AES decrypt failed. Check that the key is correct and the text looks like "cipher:iv".');
-    else show(plain);
+    else show(prettyJson(plain));
   };
 
   const copyResult = async () => {
@@ -155,7 +169,9 @@ const EncryptionDecryption: React.FC = () => {
                   readOnly
                   rows={12}
                   placeholder="Result will appear here"
-                  className="min-h-[18rem] resize-y bg-soft/40"
+                  spellCheck={false}
+                  wrap="off"
+                  className="min-h-[18rem] resize-y bg-soft/40 font-mono text-[13px] leading-relaxed whitespace-pre"
                   aria-label="Result"
                 />
               </Field>
