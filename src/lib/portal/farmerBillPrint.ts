@@ -174,6 +174,13 @@ const BILL_CSS = `
       .sign { height: 18px; margin-top: 34px; gap: 28px; font-size: 10px; line-height: 14px; color: #3b4a6b; }
       .sign span { padding-top: 3px; border-top: 1px dashed #5b6b8f; }
       footer { display: none; }
+      /* plain colours for paper: no gradients / blending / clipping, so the print preview opens faster */
+      .top { background: #e3ecfd; }
+      .logo.own { padding: 2px 6px; background: #fff; }
+      .top img.brandlogo { mix-blend-mode: normal; }
+      table { border-radius: 0; overflow: visible; }
+      tbody tr:nth-child(even) td { background: transparent; }
+      tr.tot td { background: #e3ecfd !important; }
     }
 `;
 
@@ -183,24 +190,35 @@ const PAGE_CSS = `
     .toolbar .what b { display: block; color: var(--deep); font-size: 14px; }
     .toolbar button { cursor: pointer; padding: 9px 20px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--deep); font: 700 13px Inter, "Segoe UI", sans-serif; }
     .toolbar button:hover { border-color: var(--brand); }
-    .scroll { overflow-x: auto; }
+    .toolbar button:disabled { opacity: .6; cursor: progress; border-color: var(--line); }
+    .wait { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 28px auto; color: var(--mute); font-size: 13px; font-weight: 600; }
+    .wait[hidden] { display: none; }
+    .wait i { width: 18px; height: 18px; border: 3px solid var(--line); border-top-color: var(--brand); border-radius: 50%; animation: spin .8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
     .scroll table { min-width: 760px; }
     @media screen { .cut { display: none; } body { zoom: var(--fit, 1); } .bill { max-width: 1180px; margin: 0 auto 22px; padding: 18px; border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 6px 22px rgba(11,26,61,.08); } body { background: #eef3fc; } }
-    @media (max-width: 700px) { body { padding: 12px; } .toolbar { margin: -12px -12px 14px; padding: 10px 12px; } .top { flex-wrap: wrap; } .stamp { text-align: left; } .bill.center .top { display: flex; } .bill.center .ttl { text-align: left; } }
-    @media print { .toolbar { display: none !important; } .scroll { overflow: visible; } .scroll table { min-width: 0; } }
+    @media (max-width: 700px) { body { padding: 12px; } .toolbar { margin: -12px -12px 14px; padding: 10px 12px; } .toolbar button { flex: 1 1 100%; } .top { flex-wrap: wrap; } .stamp { text-align: left; } .bill.center .top { display: flex; } .bill.center .ttl { text-align: left; }
+      .bill { padding: 10px; border-radius: 14px; } .top { padding: 12px 14px; gap: 8px 12px; } .top .ttl { flex: 1 1 100%; order: 2; } .top .logo { order: 1; } .top .stamp { order: 3; flex: 1 1 100%; grid-auto-flow: column; justify-content: space-between; align-items: baseline; }
+      .top img.brandlogo { height: 46px !important; max-width: 150px !important; } h1 { font-size: 19px; } .chip { font-size: 10.5px; } }
+    @media print { .toolbar, .wait { display: none !important; } .scroll { overflow: visible; } .scroll table { min-width: 0; } }
 `;
 
-/* Printed page = A4 portrait, 10 mm margins -> 277 mm tall = about 1047 px; a little is kept free. */
 const SHEET_H = 1010;
 
-/** Height (px) of one bill in the print layout - the sizes are the fixed ones from BILL_CSS. */
 function printHeight(b: FarmerBillData): number {
   return (
-    70 + 5 + // header
-    21 + 6 + // chips
-    (2 + b.lines.length) * 16 + 2 + // main table
-    5 + b.summary.length * 20 + 2 + // summary table
-    34 + 18 + // signature (space to sign + line)
+    70 +
+    5 + // header
+    21 +
+    6 + // chips
+    (2 + b.lines.length) * 16 +
+    2 + // main table
+    5 +
+    b.summary.length * 20 +
+    2 + // summary table
+    34 +
+    18 + // signature (space to sign + line)
     8 // space under the bill
   );
 }
@@ -209,10 +227,6 @@ interface Sheet {
   items: Array<{ bill: FarmerBillData; zoom: number }>;
 }
 
-/**
- * Decides which farmers go on which page: as many as fit, a farmer is never split;
- * a farmer who is taller than one page is made a little smaller so he still fits on ONE page.
- */
 function planSheets(bills: FarmerBillData[]): Sheet[] {
   const sheets: Sheet[] = [];
   let cur: Sheet = { items: [] };
@@ -246,31 +260,75 @@ export function printFarmerBills(
     timeStyle: "short",
   });
   const count = `${bills.length} farmer bill${bills.length === 1 ? "" : "s"}`;
-  w.document
-    .write(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>
-  <style>
-${BILL_CSS}${PAGE_CSS}  </style></head><body>
-  <div class="toolbar">
-    <div class="what"><b>${esc(info.dairy)} · Farmer Bill</b>${esc(info.villageName)} · ${esc(period(info))} · ${esc(count)}</div>
-    <button type="button" onclick="window.print()">Print Bill</button>
-  </div>
-  ${planSheets(bills)
+
+  const sheetsHtml = planSheets(bills)
     .map(
       (sh) =>
         `<div class="sheet${sh.items.length === 2 ? " two" : ""}">${sh.items
           .map((it) => billHtml(it.bill, info, generated, brand, it.zoom))
           .join('<div class="cut"></div>')}</div>`,
     )
-    .join("")}
+    .join("");
+
+  w.document
+    .write(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>
+  <style>
+${BILL_CSS}${PAGE_CSS}  </style></head><body>
+  <div class="toolbar">
+    <div class="what"><b>${esc(info.dairy)} · Farmer Bill</b>${esc(info.villageName)} · ${esc(period(info))} · ${esc(count)}</div>
+    <button type="button" id="pb" disabled onclick="window.print()">Preparing…</button>
+  </div>
+  <div id="bills"></div>
+  <div class="wait" id="wait"><i></i><span id="wmsg">Preparing ${esc(count)}…</span></div>
+  <template id="all">${sheetsHtml}</template>
   <script>
-    /* The browser keeps its own zoom level for this tab (often 70-80%). A page cannot set that zoom,
-       so the sheet is scaled up by the same amount on screen - it then looks like 100% straight away.
-       Printing is not affected (the scale is only applied for screen). */
     (function () {
+      var d = document;
+      var btn = d.getElementById("pb");
+      var wait = d.getElementById("wait");
+      var wmsg = d.getElementById("wmsg");
+      var host = d.getElementById("bills");
+      var items = Array.prototype.slice.call(d.getElementById("all").content.children);
+      var n = items.length, i = 0, STEP = 4;
+      function enable() {
+        if (!btn.disabled) return;
+        btn.disabled = false;
+        btn.textContent = "Print Bill";
+        wait.hidden = true;
+      }
+      function imagesThenEnable() {
+        var pending = Array.prototype.filter.call(d.images, function (im) { return !im.complete; });
+        if (!pending.length) { enable(); return; }
+        var left = pending.length;
+        function one() { left -= 1; if (left <= 0) enable(); }
+        pending.forEach(function (im) { im.addEventListener("load", one); im.addEventListener("error", one); });
+        setTimeout(enable, 3000);
+      }
+      function step() {
+        var end = Math.min(i + STEP, n);
+        var frag = d.createDocumentFragment();
+        for (; i < end; i++) frag.appendChild(items[i]);
+        host.appendChild(frag);
+        if (i < n) {
+          wmsg.textContent = "Preparing page " + i + " of " + n + "…";
+          setTimeout(step, 0);
+        } else {
+          imagesThenEnable();
+        }
+      }
+      setTimeout(step, 0);
+
+      /* The browser keeps its own zoom level for this tab (often 70-80%). A page cannot set that zoom,
+         so the sheet is scaled up by the same amount on screen - it then looks like 100% straight away.
+         Printing is not affected (the scale is only applied for screen). */
+      var lastFit = "";
       function fit() {
         var z = window.outerWidth && window.innerWidth ? window.outerWidth / window.innerWidth : 1;
-        var f = z > 0.3 && z < 0.97 ? 1 / z : 1;
-        document.documentElement.style.setProperty("--fit", f.toFixed(3));
+        var f = window.innerWidth >= 700 && z > 0.3 && z < 0.97 ? 1 / z : 1;
+        var v = f.toFixed(3);
+        if (v === lastFit) return; /* same value: do nothing (no re-layout while the print preview opens) */
+        lastFit = v;
+        d.documentElement.style.setProperty("--fit", v);
       }
       fit();
       window.addEventListener("resize", fit);
@@ -280,10 +338,6 @@ ${BILL_CSS}${PAGE_CSS}  </style></head><body>
   w.focus();
   return true;
 }
-
-/* ------------------------------------------------------------------ */
-/*  Download (real PDF file, as many farmer bills per page as fit)     */
-/* ------------------------------------------------------------------ */
 
 type Fin = { lastAutoTable: { finalY: number } };
 
@@ -320,26 +374,24 @@ export async function downloadFarmerBills(
     lineWidth: 0.5,
   };
 
-  // A4 portrait: two 7-day farmer bills fit on one page with room to spare
   const TABLE_FONT = 8;
   const TABLE_PAD = 2.3;
   const SUM_FONT = 8.5;
   const SUM_PAD = 3.2;
   const rowH = TABLE_FONT * 1.15 + TABLE_PAD * 2;
   const sumRowH = SUM_FONT * 1.15 + SUM_PAD * 2;
-  const HEADER_H = 66; // dairy name, address / contact, village + farmer lines
+  const HEADER_H = 66;
   const SIGN_H = 50;
 
-  /** Part of a bill that can be made smaller (the two tables). */
   const flexOf = (b: FarmerBillData) =>
     (2 + b.lines.length) * rowH + b.summary.length * sumRowH;
-  /** A farmer taller than one page gets a smaller table (k < 1) so that he still fits on ONE page. */
+
   const fitOf = (b: FarmerBillData) =>
     Math.min(
       1,
       Math.max(0.5, (BOTTOM - TOP - HEADER_H - SIGN_H - 8) / flexOf(b)),
     );
-  /** Height this farmer bill will need (a little extra is kept so it never gets cut). */
+
   const heightOf = (b: FarmerBillData) =>
     HEADER_H + flexOf(b) * fitOf(b) + SIGN_H + 4;
 
@@ -373,7 +425,9 @@ export async function downloadFarmerBills(
     let hy = y0 + 14;
     doc.setFontSize(8.5);
     doc.setFont("helvetica", "normal");
-    const contact = [info.address, contactLine(info)].filter(Boolean).join("   ");
+    const contact = [info.address, contactLine(info)]
+      .filter(Boolean)
+      .join("   ");
     if (contact) {
       hy += 11;
       doc.text(contact, W / 2, hy, { align: "center" });
@@ -487,7 +541,10 @@ export async function downloadFarmerBills(
   let usedH = 0;
   for (const b of bills) {
     const h = heightOf(b);
-    if (curPage.length && (curPage.length >= 2 || usedH + GAP + h > BOTTOM - TOP)) {
+    if (
+      curPage.length &&
+      (curPage.length >= 2 || usedH + GAP + h > BOTTOM - TOP)
+    ) {
       pages.push(curPage);
       curPage = [];
       usedH = 0;

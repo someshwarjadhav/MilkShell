@@ -144,6 +144,30 @@ export function registerCacheClearer(fn: () => void): void {
   clearers.add(fn);
 }
 
+
+export function clearDayRange(from: string, to: string): void {
+  const inRange = (k: string): boolean => {
+    const d = dayOf(k);
+    return d >= from && d <= to;
+  };
+  for (const k of [...mem.keys()]) if (inRange(k)) mem.delete(k);
+  clearers.forEach((fn) => fn());
+  void openDb().then((db) => {
+    if (!db) return;
+    try {
+      const cur = db.transaction(STORE, 'readwrite').objectStore(STORE).openCursor();
+      cur.onsuccess = () => {
+        const c = cur.result;
+        if (!c) return;
+        if (inRange(String(c.key))) c.delete();
+        c.continue();
+      };
+    } catch {
+      /* ignore */
+    }
+  });
+}
+
 export function clearChunkCache(): void {
   mem.clear();
   clearers.forEach((fn) => fn());
